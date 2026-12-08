@@ -1,26 +1,31 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  MCP_ERRORS,
+  MCP_INSTRUCTIONS,
+  MCP_PROMPTS,
   MCP_PROTOCOL_VERSION,
   MCP_RESOURCES,
+  MCP_SUPPORTED_VERSIONS,
   MCP_TOOLS,
   handleMcpMessage,
   invalidRequest,
   parseMcpLine,
+  requestedProtocolVersion,
   type McpHandlers,
   type McpMessage,
 } from '../src/core/index.js';
 
 /**
- * Intent, from the approved plan (part agent-adapters) and the captain's words
- * ("it will be used with existing coding agents, like anything can use on top
- * of it claude code, codex, opencode, cursor or anything"): the factory speaks
- * the protocol every one of those agents already understands, and the five tool
- * names the plan fixed are the whole public surface.
+ * Intent, from the approved plan (part 3, MCP depth): a client discovers what
+ * the server speaks before it talks, an old client still gets a legacy
+ * handshake, and the tools, prompts and structured answers are visible on the
+ * wire. The captain's original words ask that any agent work with pippy, so the
+ * surface has to be discoverable without reading this repository.
  */
 const handlers: McpHandlers = {
   serverInfo: { name: 'pippy', version: '0.5.0' },
-  callTool: (name) => ({ text: `answered ${name}` }),
+  callTool: (name) => ({ text: `answered ${name}`, structured: { tool: name, ok: true } }),
   readResource: (uri) => ({ text: `read ${uri}` }),
 };
 
@@ -28,35 +33,130 @@ function request(method: string, params?: unknown): McpMessage {
   return { jsonrpc: '2.0', id: 1, method, ...(params === undefined ? {} : { params }) };
 }
 
+function modern(method: string, version: string, params: Record<string, unknown> = {}): McpMessage {
+  return request(method, {
+    ...params,
+    _meta: {
+      'io.modelcontextprotocol/protocolVersion': version,
+      'io.modelcontextprotocol/clientInfo': { name: 'test-client', version: '1.0.0' },
+      'io.modelcontextprotocol/clientCapabilities': {},
+    },
+  });
+}
+
+async function resultOf(message: McpMessage, given: McpHandlers = handlers): Promise<Record<string, unknown>> {
+  const reply = await handleMcpMessage(message, given);
+  assert.ok(reply !== undefined && 'result' in reply, 'the server answered with a result');
+  return reply.result as Record<string, unknown>;
+}
+
 describe('pippy mcp protocol', () => {
-  it('answers initialize with a version, both capabilities and its name', async () => {
-    const reply = await handleMcpMessage(request('initialize', { protocolVersion: '2025-03-26' }), handlers);
-    assert.ok(reply !== undefined && 'result' in reply);
-    const result = reply.result as {
-      protocolVersion: string;
-      capabilities: Record<string, unknown>;
-      serverInfo: { name: string; version: string };
-    };
-    assert.equal(result.protocolVersion, '2025-03-26');
-    assert.deepEqual(Object.keys(result.capabilities).sort(), ['resources', 'tools']);
-    assert.deepEqual(result.serverInfo, { name: 'pippy', version: '0.5.0' });
+  it('reports its era and instructions before any other request', async () => {
+    const result = await resultOf(modern('server/discover', '2026-07-28'));
+    assert.equal(result.resultType, 'complete');
+    assert.deepEqual(result.supportedVersions, MCP_SUPPORTED_VERSIONS);
+    assert.equal(MCP_SUPPORTED_VERSIONS[0], '2026-07-28');
+    assert.deepEqual(Object.keys(result.capabilities as object).sort(), ['prompts', 'resources', 'tools']);
+    assert.deepEqual((result._meta as Record<string, unknown>)['io.modelcontextprotocol/serverInfo'], {
+      name: 'pippy',
+      version: '0.5.0',
+    });
+    assert.equal(result.instructions, MCP_INSTRUCTIONS);
+    assert.equal(MCP_INSTRUCTIONS.split('. ').length, 3, 'the loop is three sentences');
   });
 
-  it('falls back to its own protocol version when the client names none', async () => {
-    const reply = await handleMcpMessage(request('initialize'), handlers);
-    assert.ok(reply !== undefined && 'result' in reply);
-    assert.equal((reply.result as { protocolVersion: string }).protocolVersion, MCP_PROTOCOL_VERSION);
+  it('answers an initialize with the highest legacy version it implements, never an echoed one', async () => {
+    for (const asked of ['2025-03-26', '2026-07-28', '2099-01-01']) {
+      const result = await resultOf(request('initialize', { protocolVersion: asked }));
+      assert.equal(result.protocolVersion, MCP_PROTOCOL_VERSION);
+      assert.equal(result.instructions, MCP_INSTRUCTIONS);
+      assert.deepEqual(result.serverInfo, { name: 'pippy', version: '0.5.0' });
+    }
   });
 
-  it('lists exactly the five tools the plan named, each with a schema', async () => {
-    const reply = await handleMcpMessage(request('tools/list'), handlers);
-    assert.ok(reply !== undefined && 'result' in reply);
-    const tools = (reply.result as { tools: typeof MCP_TOOLS }).tools;
+  it('falls back to its own protocol version when a legacy client names none', async () => {
+    const result = await resultOf(request('initialize'));
+    assert.equal(result.protocolVersion, MCP_PROTOCOL_VERSION);
+  });
+
+  it('refuses a declared version it does not speak and names the ones it does', async () => {
+    const reply = await handleMcpMessage(modern('tools/list', '1900-01-01'), handlers);
+    assert.ok(reply !== undefined && 'error' in reply);
+    assert.equal(reply.error.code, MCP_ERRORS.unsupportedProtocolVersion);
+    assert.deepEqual(reply.error.data, { supported: [...MCP_SUPPORTED_VERSIONS], requested: '1900-01-01' });
+  });
+
+  it('reads the declared version only from _meta, not from legacy params', () => {
+    assert.equal(requestedProtocolVersion(modern('ping', '2026-07-28')), '2026-07-28');
+    assert.equal(requestedProtocolVersion(request('ping', { protocolVersion: '2026-07-28' })), undefined);
+    assert.equal(requestedProtocolVersion(request('ping', { _meta: { unrelated: 1 } })), undefined);
+  });
+
+  it('lists six tools with titles, annotations and schemas on the structured three', async () => {
+    const tools = (await resultOf(request('tools/list'))).tools as typeof MCP_TOOLS;
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      ['factory_status', 'factory_context', 'scan_diff', 'check_invariants', 'factory_advance'],
+      ['factory_status', 'factory_context', 'scan_diff', 'check_invariants', 'factory_advance', 'pippy_check'],
     );
-    for (const tool of tools) assert.equal(typeof tool.inputSchema, 'object');
+    for (const tool of tools) {
+      assert.equal(typeof tool.title, 'string');
+      assert.ok(tool.title.length > 0);
+      assert.equal(tool.annotations.openWorldHint, false);
+      assert.equal(typeof tool.inputSchema, 'object');
+    }
+    for (const name of ['factory_status', 'factory_context', 'scan_diff', 'pippy_check']) {
+      const tool = tools.find((candidate) => candidate.name === name);
+      assert.equal(tool?.annotations.readOnlyHint, true, `${name} only reads`);
+      assert.equal(typeof tool?.outputSchema, 'object', `${name} has an output schema`);
+    }
+    const advance = tools.find((tool) => tool.name === 'factory_advance');
+    assert.equal(advance?.annotations.readOnlyHint, false);
+    assert.equal(advance?.annotations.destructiveHint, true);
+  });
+
+  it('lists and resolves the three prompts a client shows as commands', async () => {
+    const listed = (await resultOf(modern('prompts/list', '2026-07-28'))).prompts as readonly { readonly name: string }[];
+    assert.deepEqual(
+      listed.map((prompt) => prompt.name),
+      ['fix_change', 'explain_block', 'ship_check'],
+    );
+
+    for (const prompt of MCP_PROMPTS) {
+      const result = await resultOf(request('prompts/get', { name: prompt.name, arguments: {} }));
+      assert.equal(result.resultType, 'complete');
+      assert.equal(result.description, prompt.description);
+      const messages = result.messages as readonly { readonly role: string; readonly content: { readonly text: string } }[];
+      assert.equal(messages.length, 1);
+      assert.equal(messages[0]?.role, 'user');
+      assert.match(messages[0]?.content.text ?? '', /pippy|factory/);
+    }
+  });
+
+  it('refuses a prompt it does not serve', async () => {
+    const reply = await handleMcpMessage(request('prompts/get', { name: 'delete_all' }), handlers);
+    assert.ok(reply !== undefined && 'error' in reply);
+    assert.equal(reply.error.code, MCP_ERRORS.invalidParams);
+    assert.match(reply.error.message, /unknown prompt: delete_all/);
+  });
+
+  it('passes a tool call through with its text and structured content', async () => {
+    const result = await resultOf(request('tools/call', { name: 'factory_status', arguments: {} }));
+    assert.deepEqual(result.content, [{ type: 'text', text: 'answered factory_status' }]);
+    assert.deepEqual(result.structuredContent, { tool: 'factory_status', ok: true });
+  });
+
+  it('keeps text only when a tool has no structured answer', async () => {
+    const plain: McpHandlers = { ...handlers, callTool: () => ({ text: 'answered' }) };
+    const result = await resultOf(request('tools/call', { name: 'factory_status' }), plain);
+    assert.deepEqual(result.content, [{ type: 'text', text: 'answered' }]);
+    assert.equal(result.structuredContent, undefined);
+  });
+
+  it('marks a tool that could not answer as an error result', async () => {
+    const failing: McpHandlers = { ...handlers, callTool: () => ({ text: 'no spec', failed: true }) };
+    const result = await resultOf(request('tools/call', { name: 'factory_status' }), failing);
+    assert.equal(result.isError, true);
+    assert.deepEqual(result.content, [{ type: 'text', text: 'no spec' }]);
   });
 
   it('says nothing to a notification, which the protocol forbids answering', async () => {
@@ -77,32 +177,15 @@ describe('pippy mcp protocol', () => {
     assert.match(reply.error.message, /unknown tool: rm_rf/);
   });
 
-  it('passes a tool call through and wraps the text in one content block', async () => {
-    const reply = await handleMcpMessage(request('tools/call', { name: 'factory_status', arguments: {} }), handlers);
-    assert.ok(reply !== undefined && 'result' in reply);
-    assert.deepEqual(reply.result, { content: [{ type: 'text', text: 'answered factory_status' }] });
-  });
-
-  it('marks a tool that could not answer as an error result', async () => {
-    const failing: McpHandlers = { ...handlers, callTool: () => ({ text: 'no spec', failed: true }) };
-    const reply = await handleMcpMessage(request('tools/call', { name: 'factory_status' }), failing);
-    assert.ok(reply !== undefined && 'result' in reply);
-    assert.deepEqual(reply.result, { content: [{ type: 'text', text: 'no spec' }], isError: true });
-  });
-
   it('lists the two resources and reads the one that was asked for', async () => {
-    const list = await handleMcpMessage(request('resources/list'), handlers);
-    assert.ok(list !== undefined && 'result' in list);
+    const list = await resultOf(request('resources/list'));
     assert.deepEqual(
-      (list.result as { resources: readonly { uri: string }[] }).resources.map((resource) => resource.uri),
+      (list.resources as readonly { uri: string }[]).map((resource) => resource.uri),
       MCP_RESOURCES.map((resource) => resource.uri),
     );
 
-    const read = await handleMcpMessage(request('resources/read', { uri: 'pippy://context' }), handlers);
-    assert.ok(read !== undefined && 'result' in read);
-    assert.deepEqual(read.result, {
-      contents: [{ uri: 'pippy://context', mimeType: 'text/plain', text: 'read pippy://context' }],
-    });
+    const read = await resultOf(request('resources/read', { uri: 'pippy://context' }));
+    assert.deepEqual(read.contents, [{ uri: 'pippy://context', mimeType: 'text/plain', text: 'read pippy://context' }]);
   });
 
   it('refuses a resource it does not serve', async () => {

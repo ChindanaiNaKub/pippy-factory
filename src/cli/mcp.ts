@@ -3,6 +3,7 @@ import {
   MCP_SERVER_NAME,
   PIPPY_VERSION,
   agentDiagnostics,
+  countFindings,
   handleMcpMessage,
   invalidRequest,
   MCP_ERRORS,
@@ -12,6 +13,7 @@ import {
   verifySpecLock,
   parseSpecLock,
   hashSpec,
+  ruleFix,
   type FactoryAction,
   type McpHandlers,
   type McpToolOutcome,
@@ -87,6 +89,8 @@ function handlersFor(root: string): McpHandlers {
           return proveTool(root, args);
         case 'factory_advance':
           return advanceTool(root, args);
+        case 'pippy_check':
+          return checkTool(root);
         default:
           return { text: `unknown tool: ${name}`, failed: true };
       }
@@ -99,7 +103,9 @@ function handlersFor(root: string): McpHandlers {
 function statusTool(root: string): McpToolOutcome {
   const card = glance(root, { diff: false, staged: false, base: undefined });
   if (card.errors.length > 0) return { text: card.errors.join('\n'), failed: card.code === 1 };
-  return { text: card.lines.join('\n') };
+  // glance's payload is the JSON `pippy glance --json` prints, so the schema
+  // describes the same object rather than a second, drift-prone view of it.
+  return { text: card.lines.join('\n'), structured: card.payload as Readonly<Record<string, unknown>> };
 }
 
 function contextTool(root: string): McpToolOutcome {
@@ -109,6 +115,19 @@ function contextTool(root: string): McpToolOutcome {
   const locked = spec === undefined ? undefined : verifySpecLock(spec, parseSpecLock(readJson(paths.lock)));
   const state = readFactoryState(paths);
 
+  const structured: Record<string, unknown> = {
+    project: project.context.projectName,
+    languages: project.context.languages.map(({ language, files, lines }) => ({ language, files, lines })),
+    commands: project.context.commands.map((command) => command.id),
+    layers: { kind: project.layers.kind, count: project.layers.layers.length, rule: project.layers.dependencyRule },
+    spec: {
+      digest: spec === undefined ? '' : shortDigest(hashSpec(spec)),
+      verified: locked?.ok === true,
+      invariants: spec?.invariants.length ?? 0,
+      transitions: spec?.transitions.length ?? 0,
+    },
+    step: 'state' in state ? state.state.step : '',
+  };
   const lines = [
     `pippy context · ${project.context.projectName} · ${describeLanguages(project.context)}`,
     `Commands ${project.context.commands.map((command) => command.id).join(', ') || 'none detected'}`,
@@ -116,13 +135,13 @@ function contextTool(root: string): McpToolOutcome {
   ];
   if (spec === undefined) {
     lines.push('Spec no readable .pippy/spec.json · run pippy init');
-    return { text: lines.join('\n') };
+    return { text: lines.join('\n'), structured };
   }
   const digest = shortDigest(hashSpec(spec));
   const status = locked?.ok === true ? `spec ${digest}` : 'spec tampered';
   const step = 'state' in state ? `step ${state.state.step} (${state.state.statuses[state.state.step]})` : 'state unreadable';
   lines.push(`${status} · ${spec.invariants.length} invariants · ${spec.transitions.length} transitions · ${step}`);
-  return { text: lines.join('\n') };
+  return { text: lines.join('\n'), structured };
 }
 
 /** A change-scoped scan: clean says so in one line, a bad change gets at most four repairs. */
@@ -134,8 +153,47 @@ function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToo
   });
   if ('error' in collected) return { text: collected.error, failed: true };
   const findings = collected.facts.findings;
-  if (findings.length === 0) return { text: 'clean · no finding in this change' };
-  return { text: agentDiagnostics(findings).join('\n') };
+  const counts = countFindings(findings);
+  const structured: Record<string, unknown> = {
+    verdict: counts.verdict,
+    files: collected.facts.files,
+    blocking: counts.blocking,
+    warnings: counts.warnings,
+    findings: findings.map((finding) => ({ ...finding, fix: ruleFix(finding.rule) })),
+  };
+  if (findings.length === 0) return { text: 'clean · no finding in this change', structured };
+  return { text: agentDiagnostics(findings).join('\n'), structured };
+}
+
+/** The whole gate in one round trip: the card, its one next command, and why it is not done yet. */
+function checkTool(root: string): McpToolOutcome {
+  const card = glance(root, { diff: true, staged: false, base: undefined });
+  if (card.errors.length > 0) return { text: card.errors.join('\n'), failed: card.code === 1 };
+  const collected = collectFindings(root, { diff: true, staged: false, base: undefined });
+  if ('error' in collected) return { text: collected.error, failed: true };
+
+  const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
+  if (proof.lines.length === 0 && proof.errors.length > 0) {
+    return { text: proof.errors.join('\n'), failed: proof.code === 1 };
+  }
+
+  const counts = countFindings(collected.facts.findings);
+  const findings = collected.facts.findings;
+  const scan = findings.length === 0 ? 'scan clean' : `scan ${counts.blocking} blocking · ${counts.warnings} warnings`;
+  const verdict = proof.code === 0 ? 'pass' : 'blocked';
+  const check = `Check ${scan} · prove ${verdict}`;
+  const payload = card.payload as { readonly verdict: string; readonly chunks: readonly { readonly id: string; readonly text: string }[] };
+  return {
+    text: `${card.lines.join('\n')}\n${check}`,
+    structured: {
+      verdict: payload.verdict,
+      card: payload.chunks,
+      next: payload.chunks.find((chunk) => chunk.id === 'next')?.text ?? '',
+      scan,
+      proof: `prove ${verdict}`,
+      check,
+    },
+  };
 }
 
 function proveTool(root: string, args: Readonly<Record<string, unknown>>): McpToolOutcome {

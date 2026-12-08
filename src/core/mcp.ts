@@ -3,14 +3,40 @@
  * out. It reads no disk and holds no project state. The shell supplies the
  * answers, so every tool reads the same gates the CLI reads and an MCP client
  * cannot see a second version of the truth.
+ *
+ * Two eras share this stream: the legacy initialize handshake and the stateless
+ * requests that name their version in per-request _meta. One tool list serves
+ * both, so a client cannot reach a different factory by choosing an era.
  */
+
+/** The highest legacy version this server speaks; the initialize answer uses it. */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
+/** The stateless version whose per-request metadata and discovery this server speaks. */
+export const MCP_MODERN_VERSION = '2026-07-28';
+/** Advertised highest first, so a client picking the first entry gets the newest era. */
+export const MCP_SUPPORTED_VERSIONS: readonly string[] = [MCP_MODERN_VERSION, MCP_PROTOCOL_VERSION];
+
+/** Handed to a model by a client at connection time: the loop in three sentences. */
+export const MCP_INSTRUCTIONS = [
+  'Edit the change, then call scan_diff and repair the first line it reports.',
+  'Call check_invariants to prove the gate, then pippy_check for the card and the one next command.',
+  'Move a step only with factory_advance; a written intent answer belongs to a person, not to a tool.',
+].join(' ');
+
+export interface McpToolAnnotations {
+  readonly readOnlyHint: boolean;
+  readonly destructiveHint?: boolean;
+  readonly openWorldHint: false;
+}
 
 export interface McpTool {
   readonly name: string;
+  readonly title: string;
   readonly description: string;
   /** A JSON Schema object: the client shows it to the model before a call. */
   readonly inputSchema: Record<string, unknown>;
+  readonly outputSchema?: Record<string, unknown>;
+  readonly annotations: McpToolAnnotations;
 }
 
 export interface McpResource {
@@ -20,20 +46,181 @@ export interface McpResource {
   readonly mimeType: string;
 }
 
+export interface McpPromptArgument {
+  readonly name: string;
+  readonly description: string;
+}
+
+export interface McpPromptMessage {
+  readonly role: 'user';
+  readonly content: { readonly type: 'text'; readonly text: string };
+}
+
+export interface McpPrompt {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly arguments: readonly McpPromptArgument[];
+  readonly messages: readonly McpPromptMessage[];
+}
+
+const EMPTY_ARGS: Record<string, unknown> = { type: 'object', properties: {}, additionalProperties: false };
+const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+const CHANGES_STATE: McpToolAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+
+const STATUS_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['blocked', 'clean', 'done'] },
+    blocking: { type: 'integer', minimum: 0 },
+    warnings: { type: 'integer', minimum: 0 },
+    files: { type: 'integer', minimum: 0 },
+    spec: { type: 'string' },
+    intent: {
+      type: 'object',
+      properties: {
+        answer: { type: 'string', enum: ['yes', 'no', 'unverified'] },
+        confirmed: { type: 'boolean' },
+        question: { type: 'string' },
+        reason: { type: 'string' },
+      },
+      required: ['answer', 'confirmed', 'question', 'reason'],
+    },
+    chunks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'string' }, text: { type: 'string' } },
+        required: ['id', 'text'],
+      },
+    },
+    hotspots: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          rank: { type: 'integer' },
+          path: { type: 'string' },
+          line: { type: 'integer' },
+          rule: { type: 'string' },
+          severity: { type: 'string' },
+          fix: { type: 'string' },
+        },
+        required: ['rank', 'path', 'line', 'rule', 'severity', 'fix'],
+      },
+    },
+  },
+  required: ['verdict', 'blocking', 'warnings', 'files', 'spec', 'intent', 'chunks', 'hotspots'],
+};
+
+const CONTEXT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    project: { type: 'string' },
+    languages: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          language: { type: 'string' },
+          files: { type: 'integer' },
+          lines: { type: 'integer' },
+        },
+        required: ['language', 'files', 'lines'],
+      },
+    },
+    commands: { type: 'array', items: { type: 'string' } },
+    layers: {
+      type: 'object',
+      properties: {
+        kind: { type: 'string' },
+        count: { type: 'integer' },
+        rule: { type: 'string' },
+      },
+      required: ['kind', 'count', 'rule'],
+    },
+    spec: {
+      type: 'object',
+      properties: {
+        digest: { type: 'string' },
+        verified: { type: 'boolean' },
+        invariants: { type: 'integer' },
+        transitions: { type: 'integer' },
+      },
+      required: ['digest', 'verified', 'invariants', 'transitions'],
+    },
+    step: { type: 'string' },
+  },
+  required: ['project', 'languages', 'commands', 'layers', 'spec', 'step'],
+};
+
+const SCAN_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['clean', 'blocked'] },
+    files: { type: 'integer', minimum: 0 },
+    blocking: { type: 'integer', minimum: 0 },
+    warnings: { type: 'integer', minimum: 0 },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          line: { type: 'integer' },
+          rule: { type: 'string' },
+          severity: { type: 'string' },
+          message: { type: 'string' },
+          fix: { type: 'string' },
+        },
+        required: ['path', 'line', 'rule', 'severity', 'message', 'fix'],
+      },
+    },
+  },
+  required: ['verdict', 'files', 'blocking', 'warnings', 'findings'],
+};
+
+const CHECK_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['blocked', 'clean', 'done'] },
+    card: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'string' }, text: { type: 'string' } },
+        required: ['id', 'text'],
+      },
+    },
+    next: { type: 'string' },
+    scan: { type: 'string' },
+    proof: { type: 'string' },
+    check: { type: 'string' },
+  },
+  required: ['verdict', 'card', 'next', 'scan', 'proof', 'check'],
+};
+
 /** The names the approved plan fixed, in the order a client should read them. */
 export const MCP_TOOLS: readonly McpTool[] = [
   {
     name: 'factory_status',
+    title: 'pippy status',
     description: 'Where the change stands: the four-line card, blockers, intent and next move.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: EMPTY_ARGS,
+    outputSchema: STATUS_SCHEMA,
+    annotations: READ_ONLY,
   },
   {
     name: 'factory_context',
+    title: 'pippy context',
     description: 'What pippy knows about this project: languages, commands, layers and the locked spec.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    inputSchema: EMPTY_ARGS,
+    outputSchema: CONTEXT_SCHEMA,
+    annotations: READ_ONLY,
   },
   {
     name: 'scan_diff',
+    title: 'Scan the change',
     description: 'Run every sensor on the change and return at most four repair lines.',
     inputSchema: {
       type: 'object',
@@ -43,9 +230,12 @@ export const MCP_TOOLS: readonly McpTool[] = [
       },
       additionalProperties: false,
     },
+    outputSchema: SCAN_SCHEMA,
+    annotations: READ_ONLY,
   },
   {
     name: 'check_invariants',
+    title: 'Check invariants',
     description: 'Simulate seeded runs, check every transition and replay the recorded trace.',
     inputSchema: {
       type: 'object',
@@ -56,9 +246,11 @@ export const MCP_TOOLS: readonly McpTool[] = [
       },
       additionalProperties: false,
     },
+    annotations: READ_ONLY,
   },
   {
     name: 'factory_advance',
+    title: 'Advance the step',
     description: 'Pass, fail, retry or restart the current step. Refused when a gate is closed.',
     inputSchema: {
       type: 'object',
@@ -68,6 +260,15 @@ export const MCP_TOOLS: readonly McpTool[] = [
       required: ['action'],
       additionalProperties: false,
     },
+    annotations: CHANGES_STATE,
+  },
+  {
+    name: 'pippy_check',
+    title: 'Check the change',
+    description: 'Scan the change, prove the gate and return the card with the one next command.',
+    inputSchema: EMPTY_ARGS,
+    outputSchema: CHECK_SCHEMA,
+    annotations: READ_ONLY,
   },
 ];
 
@@ -86,10 +287,72 @@ export const MCP_RESOURCES: readonly McpResource[] = [
   },
 ];
 
+/** Static, user-invoked helpers; a client shows each as a slash command. */
+export const MCP_PROMPTS: readonly McpPrompt[] = [
+  {
+    name: 'fix_change',
+    title: 'Fix the change',
+    description: 'Repair the first blocking finding and prove the fix before moving on.',
+    arguments: [],
+    messages: [
+      {
+        role: 'user',
+        content: {
+          type: 'text',
+          text: [
+            'Call scan_diff on this change. Repair the first line it reports, following the fix on that line.',
+            'Run scan_diff again until it says clean, then check_invariants, then pippy_check.',
+            'Stop when pippy_check gives a next command you have carried out and the change is clean.',
+          ].join(' '),
+        },
+      },
+    ],
+  },
+  {
+    name: 'explain_block',
+    title: 'Explain the block',
+    description: 'Say which gate closed the step, what clears it and what proves the repair.',
+    arguments: [],
+    messages: [
+      {
+        role: 'user',
+        content: {
+          type: 'text',
+          text: [
+            'Call factory_status. If the card says blocked, name the gate or finding that closed it.',
+            'Quote the one repair line it gives, say which tool proves the repair, and do not call factory_advance yet.',
+          ].join(' '),
+        },
+      },
+    ],
+  },
+  {
+    name: 'ship_check',
+    title: 'Check before shipping',
+    description: 'Read the whole gate before a Ship move, and ask a person for the intent answer.',
+    arguments: [],
+    messages: [
+      {
+        role: 'user',
+        content: {
+          type: 'text',
+          text: [
+            'Call pippy_check and read the card and its one next command.',
+            'Only after a person confirms the intent sentence is true, record it with pippy intent --yes.',
+            'Then move the step with factory_advance only if the card is clean and the proof passes; never answer the intent check on a person\'s behalf.',
+          ].join(' '),
+        },
+      },
+    ],
+  },
+];
+
 export interface McpToolOutcome {
   readonly text: string;
   /** True only when the tool could not answer, never for a blocked change. */
   readonly failed?: boolean;
+  /** A JSON object matching the tool's outputSchema; the text stays for older clients. */
+  readonly structured?: Readonly<Record<string, unknown>>;
 }
 
 export interface McpHandlers {
@@ -112,6 +375,7 @@ export type McpReply =
 export interface McpError {
   readonly code: number;
   readonly message: string;
+  readonly data?: unknown;
 }
 
 export const MCP_ERRORS = {
@@ -120,6 +384,7 @@ export const MCP_ERRORS = {
   methodNotFound: -32601,
   invalidParams: -32602,
   internal: -32603,
+  unsupportedProtocolVersion: -32022,
 } as const;
 
 export type ParsedLine =
@@ -158,6 +423,23 @@ export function parseMcpMessage(value: unknown): ParsedLine {
   };
 }
 
+/** The version a modern request declares; absent means a legacy request with no declaration. */
+export function requestedProtocolVersion(message: McpMessage): string | undefined {
+  const params = paramsOf(message);
+  const meta = params['_meta'];
+  if (typeof meta !== 'object' || meta === null || Array.isArray(meta)) return undefined;
+  const version = (meta as Record<string, unknown>)['io.modelcontextprotocol/protocolVersion'];
+  return typeof version === 'string' ? version : undefined;
+}
+
+function mcpCapabilities(): Record<string, unknown> {
+  return {
+    tools: { listChanged: false },
+    resources: { subscribe: false, listChanged: false },
+    prompts: { listChanged: false },
+  };
+}
+
 /**
  * One request in, one reply out. A notification gets no reply, because the
  * protocol forbids one; a request the server does not know is an error the
@@ -167,12 +449,35 @@ export async function handleMcpMessage(message: McpMessage, handlers: McpHandler
   const isNotification = message.id === null && message.method.startsWith('notifications/');
   if (isNotification) return undefined;
 
-  if (message.method === 'initialize') {
-    const requested = paramsOf(message)['protocolVersion'];
+  // A declared version is a claim about every field in the request. Answering a
+  // version we do not speak would make the client parse our reply under the wrong rules.
+  const requested = requestedProtocolVersion(message);
+  if (requested !== undefined && !MCP_SUPPORTED_VERSIONS.includes(requested)) {
+    return failure(
+      message.id,
+      MCP_ERRORS.unsupportedProtocolVersion,
+      'Unsupported protocol version',
+      { supported: [...MCP_SUPPORTED_VERSIONS], requested },
+    );
+  }
+
+  if (message.method === 'server/discover') {
     return reply(message.id, {
-      protocolVersion: typeof requested === 'string' && requested.length > 0 ? requested : MCP_PROTOCOL_VERSION,
-      capabilities: { tools: { listChanged: false }, resources: { subscribe: false, listChanged: false } },
+      supportedVersions: [...MCP_SUPPORTED_VERSIONS],
+      capabilities: mcpCapabilities(),
+      _meta: { 'io.modelcontextprotocol/serverInfo': handlers.serverInfo },
+      instructions: MCP_INSTRUCTIONS,
+    });
+  }
+
+  if (message.method === 'initialize') {
+    return reply(message.id, {
+      // The only legacy version implemented, so an older client never gets a version
+      // the server cannot speak just because it asked for one.
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: mcpCapabilities(),
       serverInfo: handlers.serverInfo,
+      instructions: MCP_INSTRUCTIONS,
     });
   }
 
@@ -211,6 +516,23 @@ export async function handleMcpMessage(message: McpMessage, handlers: McpHandler
     });
   }
 
+  if (message.method === 'prompts/list') {
+    return reply(message.id, {
+      prompts: MCP_PROMPTS.map(({ name, title, description, arguments: args }) => ({ name, title, description, arguments: args })),
+    });
+  }
+
+  if (message.method === 'prompts/get') {
+    const params = paramsOf(message);
+    const name = params['name'];
+    if (typeof name !== 'string' || name.length === 0) {
+      return failure(message.id, MCP_ERRORS.invalidParams, 'prompts/get needs a prompt name');
+    }
+    const prompt = MCP_PROMPTS.find((candidate) => candidate.name === name);
+    if (prompt === undefined) return failure(message.id, MCP_ERRORS.invalidParams, `unknown prompt: ${name}`);
+    return reply(message.id, { description: prompt.description, messages: prompt.messages });
+  }
+
   return failure(message.id, MCP_ERRORS.methodNotFound, `unknown method: ${message.method}`);
 }
 
@@ -228,18 +550,20 @@ function paramsOf(message: McpMessage): Record<string, unknown> {
   return typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {};
 }
 
-function reply(id: string | number | null, result: unknown): McpReply {
-  return { jsonrpc: '2.0', id, result };
+function reply(id: string | number | null, result: Record<string, unknown>): McpReply {
+  // Modern clients expect resultType; a legacy client treats an unknown key as noise.
+  return { jsonrpc: '2.0', id, result: { resultType: 'complete', ...result } };
 }
 
-function failure(id: string | number | null, code: number, message: string): McpReply {
-  return { jsonrpc: '2.0', id, error: { code, message } };
+function failure(id: string | number | null, code: number, message: string, data?: unknown): McpReply {
+  return { jsonrpc: '2.0', id, error: { code, message, ...(data !== undefined ? { data } : {}) } };
 }
 
 /** One text block: every answer fits in a few lines, and a failure still says why. */
-function toolContent(outcome: McpToolOutcome): unknown {
+function toolContent(outcome: McpToolOutcome): Record<string, unknown> {
   return {
     content: [{ type: 'text', text: outcome.text }],
+    ...(outcome.structured !== undefined ? { structuredContent: outcome.structured } : {}),
     ...(outcome.failed === true ? { isError: true } : {}),
   };
 }

@@ -24,22 +24,31 @@ export type { AdvanceDecision, AdvanceGates } from './advance.js';
 
 export {
   MCP_ERRORS,
+  MCP_INSTRUCTIONS,
+  MCP_MODERN_VERSION,
+  MCP_PROMPTS,
   MCP_PROTOCOL_VERSION,
   MCP_RESOURCES,
+  MCP_SUPPORTED_VERSIONS,
   MCP_TOOLS,
   handleMcpMessage,
   invalidRequest,
   parseError,
   parseMcpLine,
   parseMcpMessage,
+  requestedProtocolVersion,
 } from './mcp.js';
 export type {
   McpError,
   McpHandlers,
   McpMessage,
+  McpPrompt,
+  McpPromptArgument,
+  McpPromptMessage,
   McpReply,
   McpResource,
   McpTool,
+  McpToolAnnotations,
   McpToolOutcome,
   ParsedLine,
 } from './mcp.js';

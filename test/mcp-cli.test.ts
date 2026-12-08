@@ -21,23 +21,35 @@ describe('pippy mcp end to end', () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  it('answers a whole session: handshake, five tools and both resources', () => {
+  it('answers a whole session: discovery, handshake, six tools, three prompts and both resources', () => {
     const root = briefed('session');
     const { replies } = session(root, [
-      { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'server/discover',
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } },
+      },
+      { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-06-18' } },
       { jsonrpc: '2.0', id: null, method: 'notifications/initialized' },
       { jsonrpc: '2.0', id: 3, method: 'tools/list' },
-      { jsonrpc: '2.0', id: 4, method: 'resources/list' },
+      { jsonrpc: '2.0', id: 4, method: 'prompts/list' },
+      { jsonrpc: '2.0', id: 5, method: 'resources/list' },
     ]);
 
-    assert.equal(replies.length, 3, 'a notification gets no reply');
-    assert.equal(replyAt(replies, 0).result.serverInfo?.name, 'pippy');
+    assert.equal(replies.length, 5, 'a notification gets no reply');
+    assert.deepEqual(replyAt(replies, 0).result.supportedVersions, ['2026-07-28', '2025-06-18']);
+    assert.equal(replyAt(replies, 1).result.serverInfo?.name, 'pippy');
     assert.deepEqual(
-      replyAt(replies, 1).result.tools?.map((tool) => tool.name),
-      ['factory_status', 'factory_context', 'scan_diff', 'check_invariants', 'factory_advance'],
+      replyAt(replies, 2).result.tools?.map((tool) => tool.name),
+      ['factory_status', 'factory_context', 'scan_diff', 'check_invariants', 'factory_advance', 'pippy_check'],
     );
     assert.deepEqual(
-      replyAt(replies, 2).result.resources?.map((resource) => resource.uri),
+      replyAt(replies, 3).result.prompts?.map((prompt) => prompt.name),
+      ['fix_change', 'explain_block', 'ship_check'],
+    );
+    assert.deepEqual(
+      replyAt(replies, 4).result.resources?.map((resource) => resource.uri),
       ['pippy://context', 'pippy://status'],
     );
   });
@@ -138,6 +150,53 @@ describe('pippy mcp end to end', () => {
     assert.match(text, /run pippy step restart/);
   });
 
+  it('returns structured fields beside the same text for status, context and scan', () => {
+    const root = briefed('structured');
+    const status = replyAt(session(root, [call(1, 'factory_status')]).replies, 0);
+    assert.equal(status.result.structuredContent?.['verdict'], 'clean');
+    assert.equal((status.result.structuredContent?.['chunks'] as readonly unknown[]).length, 4);
+    assert.equal(textOf(status), run(root, 'glance').stdout.trimEnd());
+
+    const context = replyAt(session(root, [call(1, 'factory_context')]).replies, 0);
+    assert.equal(context.result.structuredContent?.['project'], 'structured');
+    assert.deepEqual(context.result.structuredContent?.['commands'], ['test']);
+    assert.equal((context.result.structuredContent?.['spec'] as Record<string, unknown>)['invariants'], 6);
+
+    const scan = replyAt(session(root, [call(1, 'scan_diff')]).replies, 0);
+    assert.deepEqual(scan.result.structuredContent?.['findings'], []);
+    assert.equal(scan.result.structuredContent?.['verdict'], 'clean');
+    assert.equal(textOf(scan), 'clean · no finding in this change');
+  });
+
+  it('checks the whole change in one call: card, one next command and both gates', () => {
+    const root = briefed('check');
+    const checked = replyAt(session(root, [call(1, 'pippy_check')]).replies, 0);
+    const lines = textOf(checked).split('\n');
+    assert.equal(lines.length, 5, 'four card chunks and one check line');
+    assert.match(lines[0] ?? '', /^pippy · clean · /);
+    assert.match(lines[3] ?? '', /^Next pippy step pass at Brief/);
+    assert.equal(lines[4], 'Check scan clean · prove pass');
+
+    const structured = checked.result.structuredContent;
+    assert.equal(structured?.['verdict'], 'clean');
+    assert.equal((structured?.['card'] as readonly unknown[]).length, 4);
+    assert.match(structured?.['next'] as string, /^Next pippy step pass at Brief/);
+    assert.equal(structured?.['scan'], 'scan clean');
+    assert.equal(structured?.['proof'], 'prove pass');
+  });
+
+  it('names the repair and the blocked proof when the change is bad', () => {
+    const root = briefed('check-blocked');
+    writeFileSync(join(root, 'src', 'core', 'leak.ts'), ['import { save } from "../shell/save.js";', 'export const leak = save;'].join('\n'));
+    const checked = replyAt(session(root, [call(1, 'pippy_check')]).replies, 0);
+    const lines = textOf(checked).split('\n');
+    assert.equal(lines.length, 5);
+    assert.match(lines[0] ?? '', /^pippy · blocked · /);
+    assert.match(lines[3] ?? '', /^Next src\/core\/leak\.ts:1 boundary\/import/);
+    assert.equal(lines[4], 'Check scan 1 blocking · 0 warnings · prove pass');
+    assert.equal(checked.result.structuredContent?.['verdict'], 'blocked');
+  });
+
   it('serves the card as a resource and refuses a project it cannot read', () => {
     const root = briefed('resource');
     const served = session(root, [{ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'pippy://status' } }]);
@@ -160,7 +219,10 @@ interface Reply {
     readonly content?: readonly { readonly text: string }[];
     readonly isError?: boolean;
     readonly tools?: readonly { readonly name: string }[];
+    readonly prompts?: readonly { readonly name: string }[];
     readonly resources?: readonly { readonly uri: string }[];
+    readonly supportedVersions?: readonly string[];
+    readonly structuredContent?: Record<string, unknown>;
     readonly serverInfo?: { readonly name: string };
     readonly contents?: readonly { readonly text: string }[];
   };
