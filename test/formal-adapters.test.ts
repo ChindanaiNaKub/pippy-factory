@@ -6,13 +6,14 @@ import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { AGENT_IDS, CLAUDE_IMPORT, installAdapters, uninstallAdapters } from '../src/cli/adapters.js';
 import { LAUNCHER_PATH, MARKER } from '../src/cli/launcher.js';
+import { CLAUDE_PLUGIN_DIR } from '../src/cli/plugin.js';
 
 const SENTINEL = '/FIXTURE/ABSOLUTE/CLI/main.js';
 const roots: string[] = [];
 
 /**
- * Formal rules, from the approved plan's part 1, checked by a bounded walk of
- * real code over every agent and every config shape:
+ * Formal rules, from the approved plan's parts 1 and 4, checked by a bounded
+ * walk of real code over every agent and every config shape:
  *
  * 1. Every command the adapters write calls the one project-local launcher and
  *    never an absolute CLI path, for every agent and every pre-existing config.
@@ -21,6 +22,7 @@ const roots: string[] = [];
  * 3. An existing CLAUDE.md keeps its bytes through an install and a removal;
  *    only the one-line import we wrote is removed.
  * 4. The AGENTS.md block and the Cursor rule carry the same guidance text.
+ * 5. Every generated native command and skill carries that same guidance text.
  *
  * Method: bounded check. There is no prover for this project's TypeScript, and
  * the cases are finite sets of agents, config shapes and CLAUDE.md contents, so
@@ -114,6 +116,29 @@ describe('formal: adapter launcher and removal rules', () => {
     }
   });
 
+  it('R5 every generated command and skill carries the AGENTS.md guidance word for word', () => {
+    for (const shape of SHAPES) {
+      const root = fixture(shape);
+      const guideFiles = [
+        '.agents/skills/pippy/SKILL.md',
+        '.opencode/commands/pippy.md',
+        '.cursor/commands/pippy.md',
+        '.github/copilot-instructions.md',
+        `${CLAUDE_PLUGIN_DIR}/skills/pippy/SKILL.md`,
+      ];
+      const outcomes = installAdapters(root, { script: SENTINEL, all: true });
+      const agents = readOptional(join(root, 'AGENTS.md')) ?? '';
+      const body = agents.slice(agents.indexOf(BEGIN) + BEGIN.length, agents.indexOf(END)).trim();
+      assert.ok(body.length > 0, `${shape.name}: the guidance block was written`);
+      for (const path of guideFiles) {
+        const outcome = outcomes.flatMap((entry) => entry.files).find((file) => file.path === path);
+        if (outcome === undefined || outcome.status !== 'written') continue;
+        const text = readOptional(join(root, path)) ?? '';
+        assert.ok(text.includes(body), `${shape.name}/${path}: the guidance drifted from AGENTS.md`);
+      }
+    }
+  });
+
   it('a marker is the only reason a file or hook entry may be deleted', () => {
     const root = fixture(SHAPES[3] ?? SHAPES[0] ?? { name: 'empty', files: {}, foreign: {} });
     installAdapters(root, { script: SENTINEL, agent: 'git' });
@@ -147,6 +172,14 @@ const COMMAND_FILES = new Set([
   '.opencode/plugins/pippy-factory.ts',
   '.cursor/mcp.json',
   '.cursor/rules/pippy.mdc',
+  '.cursor/commands/pippy.md',
+  '.claude/skills/pippy-factory/hooks/hooks.json',
+  '.claude/skills/pippy-factory/.mcp.json',
+  '.claude/skills/pippy-factory/skills/pippy/SKILL.md',
+  '.agents/skills/pippy/SKILL.md',
+  '.opencode/commands/pippy.md',
+  '.gemini/settings.json',
+  '.github/copilot-instructions.md',
   '.git/hooks/pre-commit',
   '.git/hooks/pre-push',
   'AGENTS.md',
@@ -169,6 +202,8 @@ const SHAPES: readonly Shape[] = [
       'opencode.json': '{"theme":"dark","mcp":{"servers":{"other":{"command":["other"]}}}}\n',
       '.cursor/mcp.json': '{"mcpServers":{"other":{"command":"other"}}}\n',
       '.codex/config.toml': 'model = "gpt-6"\n',
+      '.gemini/settings.json': '{"theme":"GitHub","context":{"fileName":["CONTEXT.md"]}}\n',
+      '.github/copilot-instructions.md': '# My house rules\n',
     },
     foreign: {
       '.mcp.json': '"other"',
@@ -176,6 +211,8 @@ const SHAPES: readonly Shape[] = [
       'opencode.json': '"dark"',
       '.cursor/mcp.json': '"other"',
       '.codex/config.toml': 'gpt-6',
+      '.gemini/settings.json': 'GitHub',
+      '.github/copilot-instructions.md': '# My house rules',
     },
   },
   { name: 'invalid-json', files: { '.mcp.json': '{ this is not json' }, foreign: { '.mcp.json': '{ this is not json' } },

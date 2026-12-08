@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.pippy/agent/pippy.mjs\" hook claude SessionStart",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

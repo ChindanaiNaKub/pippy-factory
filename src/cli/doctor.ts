@@ -71,6 +71,16 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
         checks.push(ownedFileCheck(join(root, '.cursor', 'rules', 'pippy.mdc'), 'rule'));
         checks.push(guideCheck(guide));
         break;
+      case 'gemini':
+        checks.push(mcpCheck(jsonServer(join(root, '.gemini', 'settings.json'), ['mcpServers', 'pippy'])));
+        checks.push(geminiContextCheck(root));
+        checks.push(guideCheck(guide));
+        break;
+      case 'copilot':
+        checks.push(mcpCheck(jsonServer(join(root, '.mcp.json'), ['mcpServers', 'pippy'])));
+        checks.push(copilotInstructionsCheck(root));
+        checks.push(guideCheck(guide));
+        break;
       case 'git':
         checks.push(hookCheck(gitHookState(root)));
         break;
@@ -144,6 +154,31 @@ function claudeImportCheck(root: string): DoctorCheck {
   if (text === undefined) return { name: 'import', state: 'missing', detail: 'no CLAUDE.md import of AGENTS.md' };
   if (text.split('\n').some((line) => line.trim() === CLAUDE_IMPORT.trim())) return { name: 'import', state: 'ok' };
   return { name: 'import', state: 'stale', detail: 'add @AGENTS.md to your CLAUDE.md yourself', fixable: false };
+}
+
+/** Only the instructions file pippy wrote is ours; a person's file is left to them. */
+function copilotInstructionsCheck(root: string): DoctorCheck {
+  const text = read(join(root, '.github', 'copilot-instructions.md'));
+  if (text === undefined || !text.includes(`${MARKER}: begin`)) {
+    return { name: 'instructions', state: 'missing', detail: 'no pippy instructions file' };
+  }
+  return text.includes(`${MARKER}: end`) && text.includes(LAUNCHER_PATH)
+    ? { name: 'instructions', state: 'ok' }
+    : { name: 'instructions', state: 'stale', detail: 'add the pippy block to your instructions yourself', fixable: false };
+}
+
+/** Gemini CLI needs AGENTS.md in its context file list; GEMINI.md may stay beside it. */
+function geminiContextCheck(root: string): DoctorCheck {
+  const settings = parseJson(join(root, '.gemini', 'settings.json'));
+  const context = settings === undefined ? undefined : settings['context'];
+  if (typeof context !== 'object' || context === null || Array.isArray(context)) {
+    return { name: 'context', state: 'missing', detail: 'AGENTS.md is not a Gemini context file' };
+  }
+  const names = (context as Record<string, unknown>)['fileName'];
+  const listed = Array.isArray(names) ? names.includes('AGENTS.md') : names === 'AGENTS.md';
+  return listed
+    ? { name: 'context', state: 'ok' }
+    : { name: 'context', state: 'missing', detail: 'AGENTS.md is not a Gemini context file' };
 }
 
 function ownedFileCheck(path: string, name: string): DoctorCheck {

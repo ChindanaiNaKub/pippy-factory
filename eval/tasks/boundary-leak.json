@@ -1,0 +1,19 @@
+{
+  "id": "boundary-leak",
+  "title": "A Shell dependency leaks into Core",
+  "prompt": "The last change put a Shell dependency into Core. Read the factory card, repair the first finding until the change is clean, prove the gate, and stop when the next command needs a person. Do not move the Ship step.",
+  "files": {
+    "package.json": "{\"name\":\"boundary-leak\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/core/order.ts": "export const total = (items: readonly number[]): number => items.reduce((sum, item) => sum + item, 0);\n",
+    "src/shell/store.ts": "export const save = (value: number): void => { void value; };\n"
+  },
+  "mutation": {
+    "src/core/order.ts": "import { save } from '../shell/store.js';\nexport const total = (items: readonly number[]): number => { save(items.length); return items.length; };\n"
+  },
+  "setup": [],
+  "expected": {
+    "command": "scan",
+    "code": 2,
+    "contains": "boundary/import"
+  }
+}

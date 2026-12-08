@@ -334,6 +334,10 @@ function hookCommand(args: readonly string[]): number {
   const event = args.filter((argument) => !argument.startsWith('-'))[1];
   const stdin = readHookInput();
   const outcome = runHook(hookRoot(stdin), key, event, stdin);
+  if (outcome.context !== undefined) {
+    write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: outcome.context } }));
+    return outcome.code;
+  }
   if (outcome.notice !== undefined) writeError(outcome.notice);
   for (const line of outcome.lines) process.stderr.write(`${line}\n`);
   return outcome.code;

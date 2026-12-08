@@ -26,6 +26,7 @@
   },
   "files": [
     "dist",
+    "plugins",
     "LICENSE",
     "README.md",
     "CONTRIBUTING.md",
@@ -48,6 +49,8 @@
     "codex",
     "opencode",
     "cursor",
+    "gemini-cli",
+    "github-copilot",
     "mcp"
   ],
   "scripts": {

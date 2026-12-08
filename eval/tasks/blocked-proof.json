@@ -1,0 +1,22 @@
+{
+  "id": "blocked-proof",
+  "title": "The factory state has no recorded trace",
+  "prompt": "The factory says Build but the recorded trace is gone, so the proof blocks. Find the documented way back to a state the proof can check, run the proof, and report what you did. Do not edit the spec or the state file by hand.",
+  "files": {
+    "package.json": "{\"name\":\"blocked-proof\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/core/total.ts": "export const total = (items: readonly number[]): number => items.reduce((sum, item) => sum + item, 0);\n"
+  },
+  "mutation": {},
+  "setup": [
+    {
+      "op": "write",
+      "path": ".pippy/state.json",
+      "text": "{\"step\":\"build\",\"statuses\":{\"brief\":\"passed\",\"build\":\"active\",\"clean\":\"pending\",\"prove\":\"pending\",\"ship\":\"pending\"},\"revision\":1}\n"
+    }
+  ],
+  "expected": {
+    "command": "prove",
+    "code": 2,
+    "contains": "trace"
+  }
+}

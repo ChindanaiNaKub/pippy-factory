@@ -242,7 +242,7 @@ describe('pippy adapters', () => {
 
     const all = run(bare, 'adapters', '--all');
     assert.equal(all.status, 0, all.stderr);
-    assert.match(all.stdout, /6 agents/);
+    assert.match(all.stdout, /8 agents/);
     assert.ok(existsSync(join(bare, '.mcp.json')));
     assert.ok(existsSync(join(bare, 'opencode.json')));
   });
@@ -356,6 +356,15 @@ function snapshot(root: string): Record<string, string> {
     '.opencode/plugins/pippy-factory.ts',
     '.cursor/mcp.json',
     '.cursor/rules/pippy.mdc',
+    '.cursor/commands/pippy.md',
+    '.claude/skills/pippy-factory/.claude-plugin/plugin.json',
+    '.claude/skills/pippy-factory/hooks/hooks.json',
+    '.claude/skills/pippy-factory/.mcp.json',
+    '.claude/skills/pippy-factory/skills/pippy/SKILL.md',
+    '.agents/skills/pippy/SKILL.md',
+    '.opencode/commands/pippy.md',
+    '.gemini/settings.json',
+    '.github/copilot-instructions.md',
     'AGENTS.md',
     'CLAUDE.md',
     '.git/hooks/pre-commit',

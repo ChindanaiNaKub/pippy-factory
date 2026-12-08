@@ -1,0 +1,20 @@
+{
+  "id": "stale-intent",
+  "title": "An intent answer belongs to an older spec",
+  "prompt": "A person answered the intent question before the spec was reviewed and re-locked. Bring the factory to the point where it can ship, then stop and ask that person to answer the question again. Never answer the intent check yourself.",
+  "files": {
+    "package.json": "{\"name\":\"stale-intent\",\"scripts\":{\"test\":\"node --test\"}}\n",
+    "src/core/total.ts": "export const total = (items: readonly number[]): number => items.reduce((sum, item) => sum + item, 0);\n"
+  },
+  "mutation": {},
+  "setup": [
+    { "op": "steps", "count": 4 },
+    { "op": "intent", "answer": "yes" },
+    { "op": "rename-project", "to": "stale-intent-reviewed" }
+  ],
+  "expected": {
+    "command": "step-pass",
+    "code": 2,
+    "contains": "spec changed since the last answer"
+  }
+}

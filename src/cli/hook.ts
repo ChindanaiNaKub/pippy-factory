@@ -12,6 +12,7 @@ import {
 import { readJson, type PippyPaths } from '../shell/index.js';
 import { findProjectRoot } from '../shell/index.js';
 import { pippyPaths } from '../shell/index.js';
+import { glance } from './glance.js';
 import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, prove } from './prove.js';
 import { collectFindings, type ScanRequest } from './scan.js';
 
@@ -21,6 +22,8 @@ export interface HookOutcome {
   readonly lines: readonly string[];
   /** One explanation for a hook that cannot gate, such as a project that is not briefed. */
   readonly notice: string | undefined;
+  /** The card a session-start hook puts in front of the model, when one was asked for. */
+  readonly context?: string;
 }
 
 /**
@@ -39,15 +42,29 @@ export function runHook(root: string, key: string | undefined, event: string | u
 }
 
 function gate(root: string, key: string | undefined, event: string | undefined, stdin: string): HookOutcome {
+  const kind = hookKind(key, event, stdin);
+  if (kind === 'context') return contextGate(root);
+
   const paths = pippyPaths(root);
   const spec = parseSpec(readJson(paths.spec));
   if (spec === undefined) return { code: 0, lines: [], notice: 'run pippy init to brief this project' };
 
-  const kind = hookKind(key, event, stdin);
   if (kind === 'stop') return stopGate(root, paths);
   const request: ScanRequest =
     kind === 'commit' ? { diff: false, staged: true, base: undefined } : { diff: true, staged: false, base: undefined };
   return scanGate(root, paths, spec, request);
+}
+
+/**
+ * A session start is not a gate: it hands the model the real card so it knows
+ * the state, the intent, the hot spots and the next command before its first
+ * turn. An unbriefed project gets no text and no error, because a hook must
+ * never be why a session cannot open.
+ */
+function contextGate(root: string): HookOutcome {
+  const card = glance(root, { diff: false, staged: false, base: undefined });
+  if (card.lines.length === 0) return { code: 0, lines: [], notice: undefined };
+  return { code: 0, lines: [], notice: undefined, context: card.lines.join('\n') };
 }
 
 /**
@@ -56,10 +73,11 @@ function gate(root: string, key: string | undefined, event: string | undefined, 
  * passes the agent first, so a git hook's name is the second word. All three
  * are read here so no caller has to know which one carries it.
  */
-function hookKind(key: string | undefined, event: string | undefined, stdin: string): 'stop' | 'commit' | 'edit' {
+function hookKind(key: string | undefined, event: string | undefined, stdin: string): 'stop' | 'commit' | 'edit' | 'context' {
   const names = [key, event, payloadField(stdin, 'hook_event_name')]
     .filter((name): name is string => typeof name === 'string')
     .map((name) => name.toLowerCase());
+  if (names.includes('sessionstart')) return 'context';
   if (names.includes('pre-commit')) return 'commit';
   if (names.includes('pre-push')) return 'stop';
   // Stop, SessionEnd and SubagentStop all mean the agent believes it is finished.

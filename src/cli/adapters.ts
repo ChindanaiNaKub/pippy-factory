@@ -1,6 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, relative as relativePath, sep } from 'node:path';
 import { gitHooksDirectory } from '../shell/index.js';
+import { agentGuide, guideBody, guideTools } from './guide.js';
+import { claudePluginFiles } from './plugin.js';
 import {
   CLI_PATH_FILE,
   LAUNCHER_PATH,
@@ -25,15 +27,26 @@ export interface AdapterOutcome {
   readonly files: readonly FileOutcome[];
 }
 
-export type AgentId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'git' | 'agents';
+export type AgentId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'gemini' | 'copilot' | 'git' | 'agents';
 
-export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode', 'cursor', 'git', 'agents'];
+export const AGENT_IDS: readonly AgentId[] = [
+  'claude', 'codex', 'opencode', 'cursor', 'gemini', 'copilot', 'git', 'agents',
+];
 
 /** The whole file we write for Claude Code when the project has none. */
 export const CLAUDE_IMPORT = '@AGENTS.md\n';
 
 /** A person may write that same line themselves, so ownership is kept beside it. */
 const CLAUDE_IMPORT_MARK = '.pippy/agent/claude-import';
+
+/** Gemini CLI reads AGENTS.md only when its context file list names it. */
+const GEMINI_CONTEXT_MARK = '.pippy/agent/gemini-context';
+
+/** Project-local, generated commands for agents that read their own folders. */
+const CODEX_SKILL = '.agents/skills/pippy/SKILL.md';
+const OPENCODE_COMMAND = '.opencode/commands/pippy.md';
+const CURSOR_COMMAND = '.cursor/commands/pippy.md';
+const COPILOT_INSTRUCTIONS = '.github/copilot-instructions.md';
 
 export interface AdapterOptions {
   /** The built CLI running this command, recorded for the launcher's last fallback. */
@@ -91,6 +104,8 @@ export function detectAgents(root: string, pathEnv = process.env.PATH ?? ''): re
   if (existsSync(join(root, '.codex')) || onPath('codex', pathEnv)) found.push('codex');
   if (existsSync(join(root, 'opencode.json')) || onPath('opencode', pathEnv)) found.push('opencode');
   if (existsSync(join(root, '.cursor')) || onPath('cursor', pathEnv)) found.push('cursor');
+  if (existsSync(join(root, '.gemini')) || onPath('gemini', pathEnv)) found.push('gemini');
+  if (existsSync(join(root, COPILOT_INSTRUCTIONS)) || onPath('copilot', pathEnv)) found.push('copilot');
   return [...found, 'git', 'agents'];
 }
 
@@ -125,6 +140,8 @@ function installAgent(ctx: Context, id: AgentId): AdapterOutcome {
     case 'codex': return installCodex(ctx);
     case 'opencode': return installOpenCode(ctx);
     case 'cursor': return installCursor(ctx);
+    case 'gemini': return installGemini(ctx);
+    case 'copilot': return installCopilot(ctx);
     case 'git': return installGitHooks(ctx);
     case 'agents': return installAgentGuide(ctx);
     default: throw new Error(`unknown agent: ${String(id)}`);
@@ -137,6 +154,8 @@ function removeAgent(ctx: Context, id: AgentId): AdapterOutcome {
     case 'codex': return removeCodex(ctx);
     case 'opencode': return removeOpenCode(ctx);
     case 'cursor': return removeCursor(ctx);
+    case 'gemini': return removeGemini(ctx);
+    case 'copilot': return removeCopilot(ctx);
     case 'git': return removeGitHooks(ctx);
     case 'agents': return removeAgentGuide(ctx);
     default: throw new Error(`unknown agent: ${String(id)}`);
@@ -174,7 +193,10 @@ function installClaude(ctx: Context): AdapterOutcome {
     addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'claude'), 60, 'claude');
   });
 
-  return { id: 'claude', files: [mcp, settings, writeClaudeImport(ctx)] };
+  // The plugin is loaded from .claude/skills without a marketplace or install
+  // step; its SessionStart hook is the only session hook, so nothing runs twice.
+  const plugin = claudePluginFiles().map((file) => writeIfAbsent(ctx, join(ctx.root, file.path), file.text));
+  return { id: 'claude', files: [mcp, settings, writeClaudeImport(ctx), ...plugin] };
 }
 
 function removeClaude(ctx: Context): AdapterOutcome {
@@ -184,6 +206,7 @@ function removeClaude(ctx: Context): AdapterOutcome {
       removeJsonFile(ctx, join(ctx.root, '.mcp.json'), (record) => removeServer(record, 'mcpServers')),
       removeJsonFile(ctx, join(ctx.root, '.claude', 'settings.json'), (record) => removeHooks(record, 'claude')),
       removeClaudeImport(ctx),
+      ...claudePluginFiles().map((file) => deleteIfGenerated(ctx, join(ctx.root, file.path), file.text)),
     ],
   };
 }
@@ -240,6 +263,7 @@ function installCodex(ctx: Context): AdapterOutcome {
   }
 
   files.push(appendTomlServer(ctx, configPath));
+  files.push(writeIfAbsent(ctx, join(ctx.root, CODEX_SKILL), skillText('Codex CLI')));
   return { id: 'codex', files };
 }
 
@@ -250,6 +274,7 @@ function removeCodex(ctx: Context): AdapterOutcome {
     files: [
       removeToml(ctx, configPath),
       removeJsonFile(ctx, join(ctx.root, '.codex', 'hooks.json'), (record) => removeHooks(record, 'codex')),
+      deleteIfGenerated(ctx, join(ctx.root, CODEX_SKILL), skillText('Codex CLI')),
     ],
   };
 }
@@ -261,7 +286,10 @@ function installOpenCode(ctx: Context): AdapterOutcome {
     servers['pippy'] = { type: 'local', command: ['node', ...launcherArgs('mcp')] };
   });
 
-  return { id: 'opencode', files: [config, writePluginFile(ctx)] };
+  return {
+    id: 'opencode',
+    files: [config, writePluginFile(ctx), writeIfAbsent(ctx, join(ctx.root, OPENCODE_COMMAND), commandText('OpenCode'))],
+  };
 }
 
 function removeOpenCode(ctx: Context): AdapterOutcome {
@@ -271,6 +299,7 @@ function removeOpenCode(ctx: Context): AdapterOutcome {
     files: [
       removeJsonFile(ctx, join(ctx.root, 'opencode.json'), (record) => removeServer(record, 'mcp.servers')),
       deleteMarked(ctx, plugin),
+      deleteIfGenerated(ctx, join(ctx.root, OPENCODE_COMMAND), commandText('OpenCode')),
     ],
   };
 }
@@ -281,7 +310,8 @@ function installCursor(ctx: Context): AdapterOutcome {
     servers['pippy'] = { command: 'node', args: launcherArgs('mcp') };
   });
   const rule = writeIfAbsent(ctx, join(ctx.root, '.cursor', 'rules', 'pippy.mdc'), cursorRule());
-  return { id: 'cursor', files: [mcp, rule] };
+  const command = writeIfAbsent(ctx, join(ctx.root, CURSOR_COMMAND), commandText('Cursor'));
+  return { id: 'cursor', files: [mcp, rule, command] };
 }
 
 function removeCursor(ctx: Context): AdapterOutcome {
@@ -291,6 +321,82 @@ function removeCursor(ctx: Context): AdapterOutcome {
     files: [
       removeJsonFile(ctx, join(ctx.root, '.cursor', 'mcp.json'), (record) => removeServer(record, 'mcpServers')),
       deleteMarked(ctx, rule),
+      deleteIfGenerated(ctx, join(ctx.root, CURSOR_COMMAND), commandText('Cursor')),
+    ],
+  };
+}
+
+/**
+ * Gemini CLI reads a project's context files named in settings.json, so AGENTS.md
+ * joins GEMINI.md there. The mcpServers entry is the same launcher every other
+ * target calls. A context list a person edited is only extended, never replaced.
+ */
+function installGemini(ctx: Context): AdapterOutcome {
+  const path = join(ctx.root, '.gemini', 'settings.json');
+  const existing = parseObject(readText(path));
+  const state = geminiContext(existing);
+  const outcome = mergeJsonFile(ctx, path, (record) => {
+    const servers = objectAt(record, 'mcpServers');
+    servers['pippy'] = { command: 'node', args: launcherArgs('mcp') };
+    if (!state.usable || !state.needs) return;
+    const context = objectAt(record, 'context');
+    const names = context['fileName'];
+    if (names === undefined) context['fileName'] = ['GEMINI.md', 'AGENTS.md'];
+    else if (Array.isArray(names)) {
+      if (!names.includes('AGENTS.md')) names.push('AGENTS.md');
+    } else if (typeof names === 'string' && names !== 'AGENTS.md') context['fileName'] = [names, 'AGENTS.md'];
+  });
+  if (state.needs && outcome.status === 'written' && !ctx.options.dryRun) writeOwnershipMark(ctx, GEMINI_CONTEXT_MARK);
+  return { id: 'gemini', files: [outcome] };
+}
+
+function removeGemini(ctx: Context): AdapterOutcome {
+  const mark = join(ctx.root, GEMINI_CONTEXT_MARK);
+  const ours = readText(mark) !== undefined;
+  const outcome = removeJsonFile(ctx, join(ctx.root, '.gemini', 'settings.json'), (record) => {
+    removeServer(record, 'mcpServers');
+    if (!ours) return;
+    const context = atPath(record, ['context']);
+    if (context === undefined) return;
+    const names = context['fileName'];
+    if (Array.isArray(names)) {
+      const kept = names.filter((name) => name !== 'AGENTS.md');
+      if (kept.length === 0) delete context['fileName'];
+      else context['fileName'] = kept;
+    } else if (names === 'AGENTS.md') delete context['fileName'];
+  });
+  if (!ctx.options.dryRun) rmSync(mark, { force: true });
+  return { id: 'gemini', files: [outcome] };
+}
+
+function geminiContext(record: Record<string, unknown> | undefined): { readonly usable: boolean; readonly needs: boolean } {
+  if (record === undefined) return { usable: true, needs: true };
+  const value = record['context'];
+  if (value === undefined) return { usable: true, needs: true };
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return { usable: false, needs: false };
+  const names = (value as Record<string, unknown>)['fileName'];
+  if (Array.isArray(names)) return { usable: true, needs: !names.includes('AGENTS.md') };
+  return { usable: true, needs: names !== 'AGENTS.md' };
+}
+
+/** The Copilot CLI reads the same project .mcp.json as Claude Code; only its instructions are separate. */
+function installCopilot(ctx: Context): AdapterOutcome {
+  const mcp = mergeJsonFile(ctx, join(ctx.root, '.mcp.json'), (record) => {
+    const servers = objectAt(record, 'mcpServers');
+    servers['pippy'] = { type: 'stdio', command: 'node', args: launcherArgs('mcp') };
+  });
+  // A person's instructions file is theirs byte for byte; the universal
+  // AGENTS.md contract still covers a Copilot agent that reads it.
+  const guide = writeIfAbsent(ctx, join(ctx.root, COPILOT_INSTRUCTIONS), `${agentGuide()}\n`);
+  return { id: 'copilot', files: [mcp, guide] };
+}
+
+function removeCopilot(ctx: Context): AdapterOutcome {
+  return {
+    id: 'copilot',
+    files: [
+      removeJsonFile(ctx, join(ctx.root, '.mcp.json'), (record) => removeServer(record, 'mcpServers')),
+      deleteIfGenerated(ctx, join(ctx.root, COPILOT_INSTRUCTIONS), `${agentGuide()}\n`),
     ],
   };
 }
@@ -680,30 +786,54 @@ function readText(path: string): string | undefined {
   }
 }
 
-/** One contract: both the AGENTS.md block and the Cursor rule are built from these lines. */
-function guideBody(): readonly string[] {
-  return [
-    '## pippy-factory',
-    '',
-    'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship. One `advance()` gate decides every move, from the terminal, a hook or MCP.',
-    '',
-    'For every change:',
-    `1. Read \`${launcherCommand('glance')}\` for the state, intent, hotspots and next command.`,
-    `2. Edit, run \`${launcherCommand('scan', '--agent')}\`, fix the first repair line and repeat until it prints nothing.`,
-    `3. Run \`${launcherCommand('prove')}\` and read the verdict; a failing seed replays the run.`,
-    `4. At Ship, ask a person to answer the intent check with \`${launcherCommand('intent', '--yes')}\` or \`${launcherCommand('intent', '--no')}\`. Never answer it for them.`,
-    `5. Pass the step with \`${launcherCommand('step', 'pass')}\` only when the scan is silent and the proof passes.`,
-    '',
-    'Stop when the scan is silent, the proof passes and the next command needs a person. Do not edit `.pippy/spec.json` or `.pippy/state.json` to get past a gate; a spec edit breaks its lock until a person reviews it.',
-    '',
-    'Exit `0` means pass, `2` means blocked or a broken spec lock, `1` means an error. Silence from a hook means the edit passed; repair lines or exit `2` mean fix the first line and repeat.',
-    '',
-    'With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block` and `ship_check` prompts follow this loop.',
-  ];
+function parseObject(text: string | undefined): Record<string, unknown> | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-function agentGuide(): string {
-  return [`<!-- ${MARKER}: begin -->`, ...guideBody(), `<!-- ${MARKER}: end -->`].join('\n');
+function writeOwnershipMark(ctx: Context, path: string): void {
+  const mark = join(ctx.root, path);
+  mkdirSync(dirname(mark), { recursive: true });
+  writeFileSync(mark, `${MARKER}: this settings key was added by pippy\n`, 'utf8');
+}
+
+/** A generated file is only ours to delete while it still matches what we wrote. */
+function deleteIfGenerated(ctx: Context, path: string, expected: string): FileOutcome {
+  return readText(path) === expected ? deleteFile(ctx, path) : unchanged(ctx.root, path);
+}
+
+function commandText(agent: string): string {
+  return [
+    '---',
+    `description: The pippy factory loop and MCP tools for ${agent}: read, scan, repair, prove, ship.`,
+    '---',
+    '',
+    `<!-- ${MARKER}: generated from the same guidance as AGENTS.md -->`,
+    '',
+    ...guideBody(),
+    ...guideTools(),
+    '',
+  ].join('\n');
+}
+
+function skillText(agent: string): string {
+  return [
+    '---',
+    'name: pippy',
+    `description: Use this skill for a pippy-factory change in ${agent}, to read the card, scan, repair, prove and prepare Ship.`,
+    '---',
+    '',
+    `<!-- ${MARKER}: generated from the same guidance as AGENTS.md -->`,
+    '',
+    ...guideBody(),
+    ...guideTools(),
+    '',
+  ].join('\n');
 }
 
 function cursorRule(): string {

@@ -9,4 +9,5 @@ coverage/
 .pippy/intent.json
 .pippy/agent/cli-path
 .pippy/agent/claude-import
+.pippy/agent/gemini-context
 .infinitary-artifacts/

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "pippy": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${CLAUDE_PROJECT_DIR}/.pippy/agent/pippy.mjs",
+        "mcp"
+      ]
+    }
+  }
+}

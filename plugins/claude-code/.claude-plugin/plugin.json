@@ -1,0 +1,13 @@
+{
+  "name": "pippy-factory",
+  "version": "0.5.0",
+  "description": "pippy-factory: the five-step factory gate, a pippy skill and a SessionStart glance hook",
+  "author": {
+    "name": "pippy-factory"
+  },
+  "keywords": [
+    "pippy",
+    "factory",
+    "agents"
+  ]
+}
