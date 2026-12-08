@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
 import fc from 'fast-check';
+import { checkRecordedTrace } from '../src/cli/prove.js';
 import {
   FACTORY_ACTIONS,
   PROOF_RULES,
@@ -13,6 +17,8 @@ import {
   persist,
   recover,
   ruleMatchesMove,
+  serializeState,
+  statesEqual,
   simulate,
   transition,
   type FactoryAction,
@@ -144,6 +150,35 @@ describe('formal: a seed always replays the same run', () => {
     const runs = ['alpha', 'beta', 'gamma'].map((seed) => simulate(spec, { seed, runs: 2, steps: 40 }));
     const shapes = new Set(runs.map(runFacts));
     assert.equal(shapes.size, runs.length, 'each seed must reach the generator');
+  });
+});
+
+/**
+ * Rule 4 (from a review of this change: the saved state is only worth as much as
+ * the record of how it was reached): a state the factory saved is accepted only
+ * when a recorded trace reaches it, so deleting the trace never opens a gate. A
+ * fresh project with neither file stays usable.
+ *
+ * Method: bounded check over every reachable state, written to a throwaway
+ * project with no trace file.
+ */
+describe('formal: a saved state is accepted only with a trace that reaches it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'pippy-trace-'));
+  after(() => rmSync(root, { recursive: true, force: true }));
+
+  it('holds for every reachable state', () => {
+    const spec = sampleSpec();
+    mkdirSync(join(root, '.pippy'), { recursive: true });
+    for (const state of reachableStates()) {
+      writeFileSync(join(root, '.pippy', 'state.json'), serializeState(state));
+      const violations = checkRecordedTrace(root, spec);
+      if (statesEqual(state, initialState())) {
+        assert.deepEqual(violations, [], 'the first state needs no history');
+        continue;
+      }
+      assert.equal(violations.length, 1, `a state at revision ${state.revision} passed without a trace`);
+      assert.equal(violations[0]?.rule, 'proof/trace');
+    }
   });
 });
 
