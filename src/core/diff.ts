@@ -49,27 +49,27 @@ export function parseDiffEdits(text: string): DiffFile[] {
     }
     if (current === undefined) continue;
 
-    if (line.startsWith('--- ')) {
-      current.oldPath = diffPath(line.slice(4));
-      current.status = current.oldPath === undefined ? 'added' : 'modified';
-      inHunk = false;
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (hunk !== null) {
+      cursor = Number(hunk[1]);
+      inHunk = true;
       continue;
     }
-    if (line.startsWith('+++ ')) {
+
+    // Only outside a hunk are these file headers: a removed line `-- x` and an added
+    // line `++ x` are rendered as `--- x` and `+++ x` too, and must stay content.
+    if (!inHunk && line.startsWith('--- ')) {
+      current.oldPath = diffPath(line.slice(4));
+      current.status = current.oldPath === undefined ? 'added' : 'modified';
+      continue;
+    }
+    if (!inHunk && line.startsWith('+++ ')) {
       const path = diffPath(line.slice(4));
       if (path === undefined) {
         current.status = 'deleted';
       } else {
         current.path = path;
       }
-      inHunk = false;
-      continue;
-    }
-
-    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
-    if (hunk !== null) {
-      cursor = Number(hunk[1]);
-      inHunk = true;
       continue;
     }
     if (!inHunk || current.path === undefined) continue;

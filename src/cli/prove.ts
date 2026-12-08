@@ -1,6 +1,7 @@
 import {
   checkTamper,
   hashSpec,
+  initialState,
   parseDiffEdits,
   parseSpec,
   parseSpecLock,
@@ -8,6 +9,7 @@ import {
   parseTrace,
   shortDigest,
   simulate,
+  statesEqual,
   validateSpec,
   verifySpecLock,
   verifyTrace,
@@ -100,16 +102,29 @@ function loadSpec(specPath: string, lockPath: string): LoadedSpec | { readonly e
 /** The moves a project recorded, held to the engine and the spec, and the state it claims. */
 export function checkRecordedTrace(root: string, spec: FactorySpec): TraceViolation[] {
   const paths = pippyPaths(root);
-  const text = readText(paths.trace);
-  if (text === undefined) return [];
-  const moves = parseTrace(text);
-  if (moves === undefined) {
-    return [{ index: -1, rule: 'proof/trace', reason: '.pippy/trace.jsonl holds a line that is not a recorded move' }];
-  }
   const saved = readJson(paths.state);
   const state = saved === undefined ? undefined : parseState(saved);
   if (saved !== undefined && state === undefined) {
     return [{ index: -1, rule: 'proof/recovery', reason: '.pippy/state.json is not a legal factory state' }];
+  }
+
+  const text = readText(paths.trace);
+  if (text === undefined) {
+    // The trace is the only record of how the saved state was reached, so without it
+    // a state past the first step proves nothing. A fresh project has neither.
+    if (state === undefined || statesEqual(state, initialState())) return [];
+    return [
+      {
+        index: -1,
+        rule: 'proof/trace',
+        reason: 'no .pippy/trace.jsonl, so the saved state cannot be shown to reach its steps; run pippy step restart to begin again',
+      },
+    ];
+  }
+
+  const moves = parseTrace(text);
+  if (moves === undefined) {
+    return [{ index: -1, rule: 'proof/trace', reason: '.pippy/trace.jsonl holds a line that is not a recorded move' }];
   }
   return verifyTrace(moves, spec.transitions, state);
 }

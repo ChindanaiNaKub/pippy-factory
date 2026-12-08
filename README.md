@@ -101,8 +101,10 @@ checks over the locked spec and prints one verdict:
 3. **The recorded trace.** Every `pippy step pass|fail|retry|restart` appends its
    move to `.pippy/trace.jsonl`. `prove` replays that file on the engine, holds
    each move to the spec, and requires the saved `.pippy/state.json` to be exactly
-   the state the trace ends in. A hand-edited state that skips a gate is therefore
-   blocked, not silently accepted.
+   the state the trace ends in. A state past the first step without a trace is
+   blocked too, because nothing then records how it was reached. A hand-edited
+   state that skips a gate is therefore blocked rather than silently accepted, and
+   `pippy step restart` is the way out of a lost trace.
 
 A failing run prints the seed that replays it:
 
@@ -116,7 +118,9 @@ The first run takes `--seed` exactly as given and later runs append `#1`, `#2`, 
 re-running with the printed seed repeats the same failure first.
 
 `pippy prove` also blocks a spec edited after it was locked, a re-lock that weakens
-a gate, and a change that deletes a test file or removes assertions from one.
+a gate, and a change that deletes a test file or removes assertions from one. A spec
+a project adds for the first time is not tampering: there is no earlier locked
+version to weaken.
 
 The factory itself is held to the same facts. Before every `pippy step` action the
 saved state must be the state the recorded trace ends in, and passing **Prove** or

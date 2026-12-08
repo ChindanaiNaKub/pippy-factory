@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { nextInt, rngOf, simulate } from '../src/core/index.js';
+import { runFacts } from './helpers/simulation.js';
 import { sampleSpec } from './helpers/spec.js';
 
 /**
@@ -26,7 +27,7 @@ describe('seeded deterministic simulation', () => {
     assert.deepEqual(again, first);
 
     const twin = simulate(sampleSpec(), { ...plan, seed: 'beta' });
-    assert.equal(twin.moves === first.moves && twin.runSeeds[0] === first.runSeeds[0], false);
+    assert.notEqual(runFacts(twin), runFacts(first), 'the seed must reach the generator');
   });
 
   it('blocks a spec that allows a move the engine never takes', () => {

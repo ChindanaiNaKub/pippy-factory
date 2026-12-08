@@ -19,6 +19,7 @@ import {
   type FactoryState,
   type StepStatus,
 } from '../src/core/index.js';
+import { runFacts } from './helpers/simulation.js';
 import { sampleSpec } from './helpers/spec.js';
 
 /**
@@ -141,8 +142,8 @@ describe('formal: a seed always replays the same run', () => {
   it('runs another sequence for another seed', () => {
     const spec = sampleSpec();
     const runs = ['alpha', 'beta', 'gamma'].map((seed) => simulate(spec, { seed, runs: 2, steps: 40 }));
-    const shapes = new Set(runs.map((report) => `${report.moves}/${report.runSeeds.join(',')}`));
-    assert.equal(shapes.size, runs.length);
+    const shapes = new Set(runs.map(runFacts));
+    assert.equal(shapes.size, runs.length, 'each seed must reach the generator');
   });
 });
 

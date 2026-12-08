@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { mergeScopes, parseUnifiedDiff, wholeFiles, withinScope } from '../src/core/index.js';
+import { mergeScopes, parseDiffEdits, parseUnifiedDiff, wholeFiles, withinScope } from '../src/core/index.js';
 
 /**
  * Intent, from the approved plan: diff-scoped sensors report what the change
@@ -37,6 +37,26 @@ describe('diff scope parser', () => {
       withinScope(findings, scope).map((entry) => `${entry.path}:${entry.line}`),
       ['src/core/order.ts:3'],
     );
+  });
+
+  it('keeps reading a hunk after a removed line that looks like a file header', () => {
+    // A removed line `-- note` and an added line `++ note` are rendered `--- note`
+    // and `+++ note`, which must not be mistaken for the next file's headers.
+    const tricky = [
+      'diff --git a/src/core/query.ts b/src/core/query.ts',
+      '--- a/src/core/query.ts',
+      '+++ b/src/core/query.ts',
+      '@@ -4 +4,2 @@',
+      '--- note',
+      '+++ note',
+      '+export const added = 1;',
+    ].join('\n');
+
+    const [file] = parseDiffEdits(tricky);
+    assert.equal(file?.path, 'src/core/query.ts');
+    assert.deepEqual(file?.removed.map((entry) => entry.text), ['-- note']);
+    assert.deepEqual(file?.added.map((entry) => entry.text), ['++ note', 'export const added = 1;']);
+    assert.deepEqual([...(parseUnifiedDiff(tricky).changed.get('src/core/query.ts') ?? [])], [4, 5]);
   });
 
   it('treats every line of an untracked file as new and merges scopes', () => {

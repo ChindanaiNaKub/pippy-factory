@@ -20,7 +20,8 @@ const ASSERTION = /\bassert\b|\bexpect\s*\(|\bshould\.|\bself\.assert|\bt\.(?:as
 export function checkTamper(files: readonly DiffFile[]): Finding[] {
   const findings: Finding[] = [];
   for (const file of files) {
-    if (SPEC_FILES.has(file.path)) {
+    // A spec a project adds has no earlier locked version to weaken; only an edit does.
+    if (SPEC_FILES.has(file.path) && file.status !== 'added') {
       findings.push(
         finding('spec/tampered', file.path, 1, `the locked spec changed; review it, then run pippy spec lock`),
       );

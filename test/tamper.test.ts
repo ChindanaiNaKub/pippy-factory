@@ -63,6 +63,20 @@ describe('diff tamper', () => {
     assert.equal(findings[0]?.path, '.pippy/spec.json');
   });
 
+  it('leaves a spec a project adds alone, and still blocks an edit to one', () => {
+    const added = [
+      'diff --git a/.pippy/spec.json b/.pippy/spec.json',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/.pippy/spec.json',
+      '@@ -0,0 +1 @@',
+      '+{ "schema": "pippy.spec/v1" }',
+    ].join('\n');
+
+    assert.deepEqual(checkTamper(parseDiffEdits(added)), []);
+    assert.deepEqual(checkTamper(parseDiffEdits(SPEC_EDIT)).map((entry) => entry.rule), ['spec/tampered']);
+  });
+
   it('blocks a deleted test and a test with fewer assertions', () => {
     assert.deepEqual(checkTamper(parseDiffEdits(DELETED_TEST)).map((entry) => `${entry.rule}@${entry.path}:${entry.line}`), [
       'test/deleted@test/order.test.ts:1',

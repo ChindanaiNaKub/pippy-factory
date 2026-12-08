@@ -75,13 +75,12 @@ describe('allowed-transition trace refinement', () => {
   });
 
   it('rebases at a restart, so a trace can begin again and grow its revision', () => {
-    const first = walk(['pass', 'pass']);
-    const result = transition(first.state, 'restart');
-    if (!result.ok) throw new Error(result.reason);
-    const restarted = { ...result.state, revision: first.state.revision + 1 };
-    const moves = [...first.moves, moveOf(first.state, 'restart', restarted)];
+    // A trace that starts at a restart has no earlier move to establish the state the
+    // restart left, so only the rebase can replay it.
+    const restarted: FactoryState = { ...initialState(), revision: 6 };
+    const move: TraceMove = { revision: 6, step: 'clean', from: 'active', action: 'restart', to: 'pending', active: 'brief' };
 
-    assert.deepEqual(verifyTrace(moves, CANONICAL_TRANSITIONS, restarted), []);
+    assert.deepEqual(verifyTrace([move], CANONICAL_TRANSITIONS, restarted), []);
   });
 
   it('reports a restart that would lower the revision', () => {

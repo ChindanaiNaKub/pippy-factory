@@ -100,6 +100,30 @@ describe('pippy prove end to end', () => {
     assert.match(advanced.stdout, /Ship \(active\)/);
   });
 
+  it('blocks an edited state whose recorded trace was deleted', () => {
+    const root = briefed('trace-gone');
+    run(root, 'step', 'pass');
+
+    rmSync(join(root, '.pippy', 'trace.jsonl'));
+    const path = join(root, '.pippy', 'state.json');
+    const state = JSON.parse(readFileSync(path, 'utf8')) as { step: string; statuses: Record<string, string>; revision: number };
+    state.step = 'ship';
+    state.statuses['build'] = 'passed';
+    state.statuses['clean'] = 'passed';
+    state.statuses['prove'] = 'passed';
+    state.statuses['ship'] = 'active';
+    state.revision = 4;
+    writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
+
+    const proof = run(root, 'prove');
+    assert.equal(proof.status, 2);
+    assert.match(proof.stdout, /no \.pippy\/trace\.jsonl/);
+
+    const advanced = run(root, 'step', 'pass');
+    assert.equal(advanced.status, 2);
+    assert.match(advanced.stderr, /no \.pippy\/trace\.jsonl/);
+  });
+
   it('keeps Ship shut when the state claims a gate the trace never reached', () => {
     const root = briefed('ship-forge');
     run(root, 'step', 'pass');
