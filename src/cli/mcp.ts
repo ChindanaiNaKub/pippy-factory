@@ -32,6 +32,13 @@ import { collectFindings } from './scan.js';
 export async function serveMcp(root: string): Promise<number> {
   const handlers = handlersFor(root);
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  // A client that hangs up closes the pipe under a reply already in flight; that is
+  // the end of the session, and an unhandled write error would print a stack the
+  // agent would read as the factory being broken.
+  process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EPIPE') throw error;
+    process.exit(0);
+  });
 
   // One request at a time, so a slow proof cannot interleave its reply with another call.
   let queue: Promise<void> = Promise.resolve();

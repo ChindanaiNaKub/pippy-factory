@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -40,6 +40,26 @@ describe('pippy mcp end to end', () => {
       replyAt(replies, 2).result.resources?.map((resource) => resource.uri),
       ['pippy://context', 'pippy://status'],
     );
+  });
+
+  it('ends the session quietly when the client hangs up mid-reply', async () => {
+    const root = briefed('hangup');
+    const child = spawn(process.execPath, [CLI, 'mcp'], { cwd: root });
+    const stderr: string[] = [];
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => stderr.push(chunk));
+    const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
+
+    // One reply proves the server is awake, then the reader goes away exactly as an
+    // agent that quit would, while a second request is answered into the dead pipe.
+    child.stdin.write('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}\n');
+    await new Promise<void>((resolve) => child.stdout.once('data', () => resolve()));
+    child.stdout.destroy();
+    child.stdin.write('{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n');
+
+    const status = await exited;
+    assert.equal(status, 0, 'a closed pipe is the end of the session, not a failure');
+    assert.equal(stderr.join(''), '', 'and it says nothing an agent would read as broken');
   });
 
   it('shows the same four chunks as pippy glance', () => {
