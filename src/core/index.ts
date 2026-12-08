@@ -30,7 +30,6 @@ export type { FactorySpec, LockVerification, SpecLock, SpecStep, SpecTransitionR
 export {
   detectLayers,
   languageCounts,
-  languageOfPath,
   layerById,
   layerOf,
 } from './layers.js';
@@ -49,3 +48,26 @@ export type {
 
 export { extractImports, isCodeFile, languageOf } from './imports.js';
 export type { Language } from './imports.js';
+
+export { RULES, countFindings, dedupeFindings, finding, ruleSeverity, sortFindings } from './findings.js';
+export type { Finding, FindingCounts, RuleDefinition, RuleTier, Severity } from './findings.js';
+
+export { codeText, lexSource, lineOfOffset, lineOffset, matchingBracket } from './lexer.js';
+export type { LexedLine, LexedSource } from './lexer.js';
+
+export { scanImports } from './importStatements.js';
+export type { ImportStatement } from './importStatements.js';
+
+export { isCodeSpecifier, isRelativeSpecifier, resolveSpecifier } from './resolve.js';
+
+export { checkBoundaries } from './boundaries.js';
+export { checkPurity, deterministicFiles } from './purity.js';
+export { checkEscapes } from './escapes.js';
+export { checkCognitive } from './cognitive.js';
+export { checkSlop } from './slop.js';
+
+export { detectLayersOf, scanSources, sourceFileOf } from './scan.js';
+export type { ProjectSource, ScanReport } from './scan.js';
+
+export { mergeScopes, parseUnifiedDiff, wholeFiles, withinScope } from './diff.js';
+export type { DiffScope } from './diff.js';

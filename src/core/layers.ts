@@ -216,7 +216,3 @@ export function languageCounts(files: readonly SourceFile[]): { language: Langua
     .map(([language, entry]) => ({ language, files: entry.files, lines: entry.lines }))
     .sort((a, b) => b.files - a.files || a.language.localeCompare(b.language));
 }
-
-export function languageOfPath(path: string): Language {
-  return languageOf(path);
-}

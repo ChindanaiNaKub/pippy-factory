@@ -1,0 +1,153 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, describe, it } from 'node:test';
+import { detectLayersOf, scanSources } from '../src/core/index.js';
+
+const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const roots: string[] = [];
+
+/**
+ * Intent, from the approved plan and the captain's words ("detect the ai slop
+ * producing code", "understand under 2 seconds"): the real pippy command blocks
+ * a bad change with exit code 2, says what and where in one line per finding,
+ * and stays quiet on a clean project.
+ */
+describe('pippy scan end to end', () => {
+  after(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('blocks a Core file that imports the Shell and names the line', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'fixture', scripts: { test: 'node --test' } }),
+      'src/core/order.ts': ["import { saveOrder } from '../shell/store.js';", 'export function place(id: string) {', '  return saveOrder(id);', '}'].join('\n'),
+      'src/shell/store.ts': ['export function saveOrder(id: string) {', '  return id;', '}'].join('\n'),
+    });
+
+    const result = run(root, 'scan');
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /pippy scan · blocked · 1 blocking finding/);
+    assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
+  });
+
+  it('reports a clean project with exit code 0', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'clean', scripts: { test: 'node --test' } }),
+      'src/core/order.ts': ['export function total(items: number[]) {', '  return items.length;', '}'].join('\n'),
+      'src/shell/store.ts': ["import { total } from '../core/order.js';", 'export const save = total;'].join('\n'),
+    });
+
+    const result = run(root, 'scan');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /pippy scan · clean · 0 blocking findings · 0 warnings/);
+  });
+
+  it('reports only the lines the working change added', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'diff', scripts: { test: 'node --test' } }),
+      'src/core/clock.ts': ['export function now() {', '  return Date.now();', '}'].join('\n'),
+    });
+
+    const before = run(root, 'scan', '--diff');
+    assert.equal(before.status, 0, before.stderr);
+    assert.match(before.stdout, /0 blocking findings/);
+
+    writeFileSync(
+      join(root, 'src', 'core', 'random.ts'),
+      ['export function pick() {', '  return Math.random();', '}'].join('\n'),
+    );
+
+    const afterEdit = run(root, 'scan', '--diff');
+    assert.equal(afterEdit.status, 2, afterEdit.stderr);
+    assert.match(afterEdit.stdout, /src\/core\/random\.ts:2 purity\/random/);
+    assert.doesNotMatch(afterEdit.stdout, /src\/core\/clock\.ts/);
+  });
+
+  it('prints every finding as json for an agent', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'json', scripts: {} }),
+      'src/core/order.ts': ['export function chaos() {', '  return { at: Date.now(), id: Math.random() };', '}'].join('\n'),
+    });
+
+    const result = run(root, 'scan', '--json');
+    assert.equal(result.status, 2);
+    const parsed = JSON.parse(result.stdout) as {
+      verdict: string;
+      blocking: number;
+      findings: { rule: string; path: string; line: number; message: string }[];
+    };
+    assert.equal(parsed.verdict, 'blocked');
+    assert.equal(parsed.blocking, 2);
+    assert.deepEqual(
+      parsed.findings.map((entry) => `${entry.rule}@${entry.path}:${entry.line}`),
+      ['purity/clock@src/core/order.ts:2', 'purity/random@src/core/order.ts:2'],
+    );
+  });
+
+  it('scans pippy-factory itself clean', () => {
+    const result = run(REPO_ROOT, 'scan');
+    assert.equal(result.status, 0, result.stdout);
+    assert.match(result.stdout, /pippy scan · clean · 0 blocking findings/);
+  });
+});
+
+/**
+ * Intent, from the approved plan: the scan runs on every edit, so it has to stay
+ * under 300ms or it becomes the reason people turn it off. Measured in process,
+ * without node startup, over a repository larger than pippy-factory itself.
+ */
+describe('scan speed', () => {
+  it('scans 200 files well under the 300ms edit budget', () => {
+    const sources = Array.from({ length: 200 }, (_unused, index) => ({
+      path: `src/core/module${index}.ts`,
+      content: [
+        ...(index === 0 ? [] : ["import { compute0 } from './module0.js';"]),
+        `export function compute${index}(items: number[]) {`,
+        '  let total = 0;',
+        '  for (const item of items) {',
+        '    if (item > 0) {',
+        '      total += item;',
+        '    }',
+        '  }',
+        '  return total;',
+        '}',
+      ].join('\n'),
+    }));
+
+    const started = performance.now();
+    const report = scanSources(sources, detectLayersOf(sources));
+    const elapsed = performance.now() - started;
+
+    assert.equal(report.counts.blocking, 0);
+    assert.ok(elapsed < 300, `scan of 200 files took ${elapsed.toFixed(1)}ms`);
+  });
+});
+
+function run(cwd: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function repo(files: Readonly<Record<string, string>>): string {
+  const root = mkdtempSync(join(tmpdir(), 'pippy-scan-'));
+  roots.push(root);
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  git(root, 'init', '-q');
+  git(root, 'add', '-A');
+  git(root, '-c', 'user.name=pippy', '-c', 'user.email=pippy@example.com', 'commit', '-qm', 'fixture');
+  return root;
+}
+
+function git(cwd: string, ...args: string[]): void {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+}

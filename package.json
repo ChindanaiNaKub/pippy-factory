@@ -1,7 +1,7 @@
 {
   "name": "pippy-factory",
-  "version": "0.1.0",
-  "description": "Local-first software factory with Clean Architecture / Core-Shell detection, hash-locked intent specs, and a 5-step invariant pipeline for coding agents.",
+  "version": "0.2.0",
+  "description": "Local-first software factory with Clean Architecture / Core-Shell detection, hash-locked intent specs, AST boundary and AI-slop sensors, and a 5-step invariant pipeline for coding agents.",
   "license": "MIT",
   "type": "module",
   "bin": {
@@ -41,6 +41,9 @@
     "invariants",
     "deterministic-core",
     "ai-slop",
+    "dependency-rule",
+    "static-analysis",
+    "ast",
     "claude-code",
     "codex",
     "opencode",

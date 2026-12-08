@@ -1,6 +1,6 @@
-import { openSync, readSync, closeSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { extractImports, isCodeFile, type Language, languageOf, type SourceFile } from '../core/index.js';
+import { extractImports, isCodeFile, languageOf, type Language, type SourceFile } from '../core/index.js';
 
 export const SKIPPED_DIRECTORIES = new Set([
   '.git',
@@ -32,6 +32,11 @@ export interface ScanResult {
   readonly truncated: boolean;
 }
 
+export interface SourceText {
+  readonly path: string;
+  readonly content: string;
+}
+
 export interface ScanOptions {
   readonly maxFiles?: number;
   readonly maxFileBytes?: number;
@@ -42,10 +47,35 @@ export interface ScanOptions {
  * Bounded in size so a huge repository cannot hang a factory step.
  */
 export function scanProject(root: string, options: ScanOptions = {}): ScanResult {
+  const files: SourceFile[] = [];
+  const { skippedDirectories, truncated } = walkSources(root, options, (path, content) => {
+    const language: Language = languageOf(path);
+    files.push({
+      path,
+      language,
+      imports: extractImports(path, content),
+      lines: content.length === 0 ? 0 : content.split('\n').length,
+    });
+  });
+  return { root, files, skippedDirectories, truncated };
+}
+
+/** The same walk, keeping the text: the sensors need code to read, not just counts. */
+export function readSourceTexts(root: string, options: ScanOptions = {}): SourceText[] {
+  const sources: SourceText[] = [];
+  walkSources(root, options, (path, content) => sources.push({ path, content }));
+  return sources;
+}
+
+function walkSources(
+  root: string,
+  options: ScanOptions,
+  onSource: (path: string, content: string) => void,
+): { skippedDirectories: string[]; truncated: boolean } {
   const maxFiles = options.maxFiles ?? MAX_FILES;
   const maxFileBytes = options.maxFileBytes ?? MAX_FILE_BYTES;
-  const files: SourceFile[] = [];
   const skippedDirectories: string[] = [];
+  let count = 0;
   let truncated = false;
 
   const walk = (directory: string): void => {
@@ -73,34 +103,29 @@ export function scanProject(root: string, options: ScanOptions = {}): ScanResult
         continue;
       }
       if (!stats.isFile() || !isCodeFile(entry)) continue;
-      if (files.length >= maxFiles) {
+      if (count >= maxFiles) {
         truncated = true;
         return;
       }
-      const file = readSourceFile(root, path, maxFileBytes);
-      if (file !== undefined) files.push(file);
+      const content = readSourceText(path, maxFileBytes);
+      if (content === undefined) continue;
+      count += 1;
+      onSource(relative(root, path).split(sep).join('/'), content);
     }
   };
 
   walk(root);
-  return { root, files, skippedDirectories, truncated };
+  return { skippedDirectories, truncated };
 }
 
-function readSourceFile(root: string, path: string, maxBytes: number): SourceFile | undefined {
+function readSourceText(path: string, maxBytes: number): string | undefined {
   const descriptor = openSync(path, 'r');
   try {
     const size = Math.min(statSync(path).size, maxBytes);
     const buffer = Buffer.alloc(size);
     readSync(descriptor, buffer, 0, size, 0);
     if (buffer.includes(0)) return undefined;
-    const content = buffer.toString('utf8');
-    const language: Language = languageOf(path);
-    return {
-      path: relative(root, path).split(sep).join('/'),
-      language,
-      imports: extractImports(path, content),
-      lines: content.length === 0 ? 0 : content.split('\n').length,
-    };
+    return buffer.toString('utf8');
   } finally {
     closeSync(descriptor);
   }

@@ -13,14 +13,23 @@ import {
   parseSpec,
   parseSpecLock,
   parseState,
+  countFindings,
+  detectLayersOf,
+  mergeScopes,
+  parseUnifiedDiff,
+  scanSources,
   shortDigest,
   stepDefinition,
+  wholeFiles,
+  withinScope,
   transition,
   validateSpec,
   verifySpecLock,
   type FactoryAction,
   type FactorySpec,
   type FactoryState,
+  type Finding,
+  type FindingCounts,
   type LayerModel,
   type LockVerification,
   type RepoContext,
@@ -30,6 +39,8 @@ import {
   findProjectRoot,
   hasManifest,
   pippyPaths,
+  readSourceTexts,
+  readWorkingDiff,
   readJson,
   readManifests,
   scanProject,
@@ -53,14 +64,22 @@ commands:
   step fail             block the current step
   step retry            unblock the current step
   step restart          reset to the first step
+  scan [--diff]         run every sensor: boundaries, core purity, escapes, cognitive load, slop
+  scan --staged         scan only what is staged for commit
+  scan --base <ref>     scan only what this branch adds over a ref
   version               print the version
   help                  print this text
 
 exit codes: 0 ready, 1 error, 2 blocked or spec tampered`;
 
+const HELP_WORDS = new Set<string | undefined>([undefined, 'help', '--help', '-h']);
+
 interface CliOptions {
   readonly force: boolean;
   readonly json: boolean;
+  readonly diff: boolean;
+  readonly staged: boolean;
+  readonly base: string | undefined;
 }
 
 interface ProjectState {
@@ -74,12 +93,12 @@ export async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   const options = parseOptions(rest);
 
-  if (command === undefined || command === 'help' || command === '--help' || command === '-h') {
+  if (HELP_WORDS.has(command)) {
     write(USAGE);
     return 0;
   }
   if (command === 'version' || command === '--version' || command === '-v') {
-    write('pippy 0.1.0');
+    write('pippy 0.2.0');
     return 0;
   }
 
@@ -109,6 +128,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       const subcommand = rest.find((argument) => !argument.startsWith('-')) ?? 'status';
       return stepCommand(paths.spec, paths.lock, paths.state, subcommand);
     }
+    case 'scan':
+      return scanCommand(root, options);
     default:
       writeError(`unknown command: ${command}`);
       write(USAGE);
@@ -117,9 +138,14 @@ export async function main(argv: readonly string[]): Promise<number> {
 }
 
 function parseOptions(args: readonly string[]): CliOptions {
+  const baseIndex = args.indexOf('--base');
+  const base = baseIndex === -1 ? undefined : args[baseIndex + 1];
   return {
     force: args.includes('--force'),
     json: args.includes('--json'),
+    diff: args.includes('--diff'),
+    staged: args.includes('--staged'),
+    base: base !== undefined && !base.startsWith('-') ? base : undefined,
   };
 }
 
@@ -254,6 +280,65 @@ function stepCommand(specPath: string, lockPath: string, statePath: string, subc
   writeJson(statePath, result.state);
   writeState(result.state);
   return 0;
+}
+
+/**
+ * The sensors, in one place, on the whole project or on the lines a change
+ * touched. Exit code 2 is what a hook or a person reads: blocked means fix it now.
+ */
+function scanCommand(root: string, options: CliOptions): number {
+  const sources = readSourceTexts(root);
+  const layers = detectLayersOf(sources);
+  const report = scanSources(sources, layers);
+
+  let findings: readonly Finding[] = report.findings;
+  if (options.diff || options.staged || options.base !== undefined) {
+    const request = {
+      ...(options.staged ? { staged: true } : {}),
+      ...(options.base !== undefined ? { base: options.base } : {}),
+    };
+    const working = readWorkingDiff(root, request);
+    if (working === undefined) {
+      writeError('--diff needs a git repository with at least one commit');
+      return 1;
+    }
+    const untracked =
+      options.base === undefined && !options.staged
+        ? sources
+            .filter((source) => working.untracked.includes(source.path))
+            .map((source) => ({
+              path: source.path,
+              lines: source.content.length === 0 ? 0 : source.content.split('\n').length,
+            }))
+        : [];
+    const scope = mergeScopes(parseUnifiedDiff(working.text), wholeFiles(untracked));
+    findings = withinScope(report.findings, scope);
+  }
+
+  const counts = countFindings(findings);
+  if (options.json) {
+    writeJsonLine({
+      verdict: counts.verdict,
+      files: sources.length,
+      blocking: counts.blocking,
+      warnings: counts.warnings,
+      findings,
+    });
+  } else {
+    writeScan(counts, findings, sources.length, layers.kind);
+  }
+  return counts.blocking > 0 ? 2 : 0;
+}
+
+/** Four lines at most: the verdict, then the findings a person must see, then where the rest are. */
+function writeScan(counts: FindingCounts, findings: readonly Finding[], files: number, kind: string): void {
+  const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
+  write(`pippy scan · ${counts.verdict} · ${plural(counts.blocking, 'blocking finding')} · ${plural(counts.warnings, 'warning')} · ${files} files · ${kind}`);
+  const shown = findings.slice(0, findings.length > 3 ? 2 : 3);
+  for (const entry of shown) {
+    write(`  ${entry.severity === 'block' ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message}`);
+  }
+  if (findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
 }
 
 function writeState(state: FactoryState): void {
