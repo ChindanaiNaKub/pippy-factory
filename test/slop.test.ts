@@ -55,6 +55,44 @@ describe('slop sensor', () => {
     ]);
   });
 
+  it('judges a parameterized test by its test body, not its table', () => {
+    const report = scanOf({
+      'test/order.test.ts': [
+        'it.each([',
+        '  [1, 2],',
+        '  [3, 4],',
+        "])('adds %i and %i', (left, right) => {",
+        '  assert.equal(add(left, right), left + right);',
+        '});',
+      ].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), []);
+  });
+
+  it('still reports a parameterized test that asserts nothing', () => {
+    const report = scanOf({
+      'test/order.test.ts': ["it.each([[1, 2]])('adds', (left, right) => {", '  add(left, right);', '});'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['test/hollow@test/order.test.ts:1']);
+  });
+
+  it('reports only or skip behind a modifier chain', () => {
+    const report = scanOf({
+      'test/order.test.ts': [
+        "it.skip.each([[1]])('skips', (value) => {",
+        '  assert.equal(value, 1);',
+        '});',
+        "describe.only.each([[2]])('suite', (value) => {",
+        '  assert.equal(value, 2);',
+        '});',
+      ].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), [
+      'test/focused@test/order.test.ts:1',
+      'test/focused@test/order.test.ts:4',
+    ]);
+  });
+
   it('blocks a hollow test whose body holds a blank line', () => {
     const report = scanOf({
       'test/order.test.ts': ["it('saves an order', () => {", '  const order = make();', '', '  save(order);', '});'].join('\n'),

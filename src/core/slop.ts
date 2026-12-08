@@ -143,32 +143,66 @@ function checkTests(source: LexedSource): Finding[] {
   const findings: Finding[] = [];
   const text = codeText(source);
 
-  for (const match of text.matchAll(/\b(it|test)\s*(?:\.\w+)*\s*\(/g)) {
-    const open = (match.index ?? 0) + match[0].length - 1;
-    const close = matchingBracket(text, open);
-    if (close === -1) continue;
-    const body = text.slice(open + 1, close);
+  for (const match of text.matchAll(/\b(it|test)\s*((?:\.\w+)*)\s*\(/g)) {
+    const start = match.index ?? 0;
+    if (modifierSegments(match[2] ?? '').some(isFocus)) {
+      findings.push(focusedFinding(source.path, text, start));
+    }
+
+    const call = lastCall(text, start + match[0].length - 1);
+    if (call === undefined) continue;
+    const body = text.slice(call.open + 1, call.close);
     if (ASSERTION.test(body)) continue;
     findings.push(
       finding(
         'test/hollow',
         source.path,
-        lineOfOffset(text, match.index ?? 0),
+        lineOfOffset(text, start),
         'this test asserts nothing, so it passes whatever the code does; assert the outcome the brief promised.',
       ),
     );
   }
 
-  for (const match of text.matchAll(/\b(?:it|test|describe)\.(?:only|skip)\s*\(/g)) {
-    findings.push(
-      finding(
-        'test/focused',
-        source.path,
-        lineOfOffset(text, match.index ?? 0),
-        'only or skip is left on a test, so the rest of the suite is not running; remove it.',
-      ),
-    );
+  for (const match of text.matchAll(/\bdescribe\s*((?:\.\w+)+)\s*\(/g)) {
+    if (!modifierSegments(match[1] ?? '').some(isFocus)) continue;
+    findings.push(focusedFinding(source.path, text, match.index ?? 0));
   }
 
   return findings;
+}
+
+/** `it.skip.each` and `test.only` both leave the suite incomplete, so every modifier is read. */
+function modifierSegments(modifiers: string): string[] {
+  return modifiers.split('.').filter((segment) => segment.length > 0);
+}
+
+function isFocus(segment: string): boolean {
+  return segment === 'only' || segment === 'skip';
+}
+
+function focusedFinding(path: string, text: string, start: number): Finding {
+  return finding(
+    'test/focused',
+    path,
+    lineOfOffset(text, start),
+    'only or skip is left on a test, so the rest of the suite is not running; remove it.',
+  );
+}
+
+/**
+ * A parameterized test is called twice - once with its table, once with the test
+ * itself - so the assertion lives in the last call of the statement, not the first.
+ */
+function lastCall(text: string, open: number): { open: number; close: number } | undefined {
+  const close = matchingBracket(text, open);
+  if (close === -1) return undefined;
+  let current = { open, close };
+  for (;;) {
+    let index = current.close + 1;
+    while (index < text.length && /\s/.test(text[index] ?? '')) index += 1;
+    if (text[index] !== '(') return current;
+    const next = matchingBracket(text, index);
+    if (next === -1) return current;
+    current = { open: index, close: next };
+  }
 }
