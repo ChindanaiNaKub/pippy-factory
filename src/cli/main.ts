@@ -275,9 +275,10 @@ function adaptersCommand(root: string, options: CliOptions): number {
 }
 
 /**
- * The hook entry every agent config calls. The agent's payload names the event;
- * a git hook names it as the first argument. Only the repair lines reach stderr,
- * because a hook that prints anything else becomes noise in the agent's context.
+ * The hook entry every agent config calls. The agent is the first word and its
+ * own event the second, so a git hook writes `hook git pre-commit`; the payload
+ * can also name the event. Only repair lines reach stderr, because a hook that
+ * prints anything else becomes noise in the agent's context.
  */
 function hookCommand(args: readonly string[]): number {
   const key = args.find((argument) => !argument.startsWith('-'));

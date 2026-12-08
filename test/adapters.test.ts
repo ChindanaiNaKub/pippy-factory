@@ -62,7 +62,9 @@ describe('pippy adapters', () => {
     assert.match(agents, /^# House rules\n\nKeep it small\.\n/);
     assert.match(agents, /pippy-factory: begin/);
     assert.ok(existsSync(join(root, '.opencode/plugins/pippy-factory.ts')));
-    assert.match(read(join(root, '.cursor/rules/pippy.mdc')), /pippy scan --agent/);
+    const rule = read(join(root, '.cursor/rules/pippy.mdc'));
+    assert.match(rule, new RegExp(`node ${CLI} scan --agent`));
+    assert.match(agents, new RegExp(`node ${CLI} prove`));
   });
 
   it('writes nothing on a second run', () => {
@@ -123,6 +125,44 @@ describe('pippy adapters', () => {
     const hook = join(root, '.git/hooks/pre-push');
     assert.ok(existsSync(hook));
     assert.ok((statSync(hook).mode & 0o111) !== 0, 'git will run it');
+  });
+
+  it('keeps a foreign hook that already has a pippy-local neighbour', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'taken', scripts: {} }) });
+    mkdirSync(join(root, '.git/hooks'), { recursive: true });
+    writeFileSync(join(root, '.git/hooks/pre-commit'), '#!/bin/sh\necho foreign\n');
+    writeFileSync(join(root, '.git/hooks/pre-commit.pippy-local'), '#!/bin/sh\necho neighbour\n');
+
+    const run = adapters(root);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(read(join(root, '.git/hooks/pre-commit')), /echo foreign/, 'the hook is not overwritten');
+    assert.match(read(join(root, '.git/hooks/pre-commit.pippy-local')), /echo neighbour/);
+    assert.match(run.stdout, /pre-commit · a hook that is not pippy/);
+    assert.ok(existsSync(join(root, '.git/hooks/pre-push')), 'the other hook is still wired');
+  });
+
+  it('writes no git hooks outside a repository', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'plain', scripts: {} }) });
+    rmSync(join(root, '.git'), { recursive: true, force: true });
+
+    const run = adapters(root);
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(join(root, '.git')), false, 'no stray folder is created');
+    assert.match(run.stdout, /no git repository here/);
+  });
+
+  it('writes a linked worktree hook where git runs it', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'main', scripts: {} }) });
+    git(root, 'add', '-A');
+    git(root, '-c', 'user.name=pippy', '-c', 'user.email=pippy@example.com', 'commit', '-qm', 'init');
+    const worktree = mkdtempSync(join(tmpdir(), 'pippy-worktree-'));
+    roots.push(worktree);
+    git(root, 'worktree', 'add', '-q', '-b', 'linked', worktree);
+
+    const linked = spawnSync(process.execPath, [CLI, 'adapters'], { cwd: worktree, encoding: 'utf8' });
+    assert.equal(linked.status, 0, linked.stderr);
+    assert.ok(existsSync(join(root, '.git/hooks/pre-commit')), 'the common hooks folder holds the shim');
+    assert.equal(existsSync(join(worktree, '.git/hooks/pre-commit')), false, 'the private gitdir holds no shim');
   });
 });
 

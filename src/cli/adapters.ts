@@ -1,5 +1,6 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative as relativePath, sep } from 'node:path';
+import { gitHooksDirectory } from '../shell/index.js';
 
 export type AdapterStatus = 'written' | 'unchanged' | 'skipped';
 
@@ -38,7 +39,7 @@ export function installAdapters(root: string, options: AdapterOptions): AdapterO
     installOpenCode(root, options),
     installCursor(root, options),
     installGitHooks(root, options),
-    installAgentGuide(root),
+    installAgentGuide(root, options),
   ];
 }
 
@@ -112,23 +113,29 @@ function installCursor(root: string, options: AdapterOptions): AdapterOutcome {
     const servers = objectAt(record, 'mcpServers');
     servers['pippy'] = { command: 'node', args: [options.script, 'mcp'] };
   });
-  const rule = writeIfAbsent(root, join(root, '.cursor', 'rules', 'pippy.mdc'), CURSOR_RULE);
+  const rule = writeIfAbsent(root, join(root, '.cursor', 'rules', 'pippy.mdc'), cursorRule(options.script));
   return { id: 'cursor', files: [mcp, rule] };
 }
 
 function installGitHooks(root: string, options: AdapterOptions): AdapterOutcome {
-  const hooks = join(gitDirectory(root), 'hooks');
+  // git names the folder it will actually run, which a linked worktree and a
+  // configured hooks path both move; outside a repository there is no folder to write.
+  const hooks = gitHooksDirectory(root);
+  if (hooks === undefined) {
+    return { id: 'git', files: [{ path: '.git/hooks', status: 'skipped', reason: 'no git repository here' }] };
+  }
   const files: FileOutcome[] = [];
   for (const name of ['pre-commit', 'pre-push'] as const) files.push(installGitHook(root, hooks, name, options));
   return { id: 'git', files };
 }
 
-function installAgentGuide(root: string): AdapterOutcome {
+function installAgentGuide(root: string, options: AdapterOptions): AdapterOutcome {
   const path = join(root, 'AGENTS.md');
+  const guide = agentGuide(options.script);
   const existing = readText(path);
-  if (existing === undefined) return { id: 'agents', files: [writeIfChanged(root, path, `${AGENT_GUIDE}\n`, undefined)] };
-  if (existing.includes(AGENT_GUIDE)) return { id: 'agents', files: [{ path: 'AGENTS.md', status: 'unchanged' }] };
-  return { id: 'agents', files: [writeIfChanged(root, path, replaceBlock(existing), existing)] };
+  if (existing === undefined) return { id: 'agents', files: [writeIfChanged(root, path, `${guide}\n`, undefined)] };
+  if (existing.includes(guide)) return { id: 'agents', files: [{ path: 'AGENTS.md', status: 'unchanged' }] };
+  return { id: 'agents', files: [writeIfChanged(root, path, replaceBlock(existing, guide), existing)] };
 }
 
 /**
@@ -141,7 +148,14 @@ function installGitHook(root: string, hooks: string, name: string, options: Adap
   const previous = `${shim}.pippy-local`;
 
   const current = readText(shim);
-  if (current !== undefined && !current.includes(MARKER) && !existsSync(previous)) renameSync(shim, previous);
+  const foreign = current !== undefined && !current.includes(MARKER);
+  if (foreign) {
+    // A hook we did not write is chained by renaming it once. When that name is
+    // already taken, writing our shim would delete one of the two hooks, so the
+    // pair is left exactly as it is and the line says so.
+    if (existsSync(previous)) return skipped(root, shim, 'a hook that is not pippy is at this name; it and its neighbour are left alone');
+    renameSync(shim, previous);
+  }
 
   const text = [
     '#!/bin/sh',
@@ -303,22 +317,13 @@ function skipped(root: string, path: string, reason: string): FileOutcome {
   return { path: displayPath(root, path), status: 'skipped', reason };
 }
 
-function replaceBlock(existing: string): string {
+function replaceBlock(existing: string, guide: string): string {
   const start = existing.indexOf(`<!-- ${MARKER}: begin -->`);
   const end = existing.indexOf(`<!-- ${MARKER}: end -->`);
   if (start === -1 || end === -1 || end < start) {
-    return `${existing}${existing.endsWith('\n') ? '' : '\n'}\n${AGENT_GUIDE}\n`;
+    return `${existing}${existing.endsWith('\n') ? '' : '\n'}\n${guide}\n`;
   }
-  return `${existing.slice(0, start)}${AGENT_GUIDE}${existing.slice(end + `<!-- ${MARKER}: end -->`.length)}`;
-}
-
-function gitDirectory(root: string): string {
-  const dotGit = join(root, '.git');
-  // A worktree keeps its hooks in the main checkout, named by the gitdir pointer.
-  if (!existsSync(dotGit) || statSync(dotGit).isDirectory()) return dotGit;
-  const pointer = readText(dotGit) ?? '';
-  const match = /^gitdir:\s*(.+)$/m.exec(pointer);
-  return match?.[1] === undefined ? dotGit : match[1].trim();
+  return `${existing.slice(0, start)}${guide}${existing.slice(end + `<!-- ${MARKER}: end -->`.length)}`;
 }
 
 function hookCommand(options: AdapterOptions, agent: string): string {
@@ -343,23 +348,28 @@ function quote(text: string): string {
   return text.includes(' ') ? `"${text}"` : text;
 }
 
-const AGENT_GUIDE = [
-  `<!-- ${MARKER}: begin -->`,
-  '## pippy-factory',
-  '',
-  'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
-  'Before finishing a change, run `pippy scan --agent`, fix the first line, then run `pippy prove`.',
-  'Fix the first line before writing more code; silence means the change passed.',
-  `<!-- ${MARKER}: end -->`,
-].join('\n');
+/** The commands name this build, because `pippy` is only on PATH when someone linked it. */
+function agentGuide(script: string): string {
+  return [
+    `<!-- ${MARKER}: begin -->`,
+    '## pippy-factory',
+    '',
+    'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
+    `Before finishing a change, run \`node ${script} scan --agent\`, fix the first line, then run \`node ${script} prove\`.`,
+    'Fix the first line before writing more code; silence means the change passed.',
+    `<!-- ${MARKER}: end -->`,
+  ].join('\n');
+}
 
-const CURSOR_RULE = [
-  '---',
-  'description: pippy factory gates',
-  'alwaysApply: true',
-  '---',
-  '',
-  'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
-  'Before finishing a change, run `pippy scan --agent`, fix the first line, then run `pippy prove`.',
-  '',
-].join('\n');
+function cursorRule(script: string): string {
+  return [
+    '---',
+    'description: pippy factory gates',
+    'alwaysApply: true',
+    '---',
+    '',
+    'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
+    `Before finishing a change, run \`node ${script} scan --agent\`, fix the first line, then run \`node ${script} prove\`.`,
+    '',
+  ].join('\n');
+}

@@ -54,12 +54,15 @@ pippy hook <agent>      # what a lifecycle hook calls; exit 2 blocks the change
 | Codex CLI | `.codex/config.toml` `[mcp_servers.pippy]`, `.codex/hooks.json`, `AGENTS.md` |
 | OpenCode | `opencode.json` `mcp.servers.pippy`, `.opencode/plugins/pippy-factory.ts` |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/pippy.mdc` |
-| Anything else | `AGENTS.md` rules, `.git/hooks/pre-commit` and `pre-push` |
+| Anything else | `AGENTS.md` rules; `.git/hooks/pre-commit` and `pre-push` when the project is a git repository |
 
 Every file is merged, never replaced: an MCP server or hook you already had stays
 exactly where it was, a TOML section is only appended when it is missing, and a
 git hook that already existed is renamed to `<name>.pippy-local` and still runs
-first. Running the adapters twice writes nothing the second time.
+first. When `<name>.pippy-local` is already taken, the pair is left alone and the
+line says so, because writing the shim would delete one of them. Hooks land in the
+folder git names, so a linked worktree still runs them. Running the adapters twice
+writes nothing the second time.
 
 Codex loads a project `.codex/` only when the repository is trusted, so mark the
 project trusted once if pippy does not appear there.

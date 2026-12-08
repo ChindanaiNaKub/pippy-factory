@@ -82,6 +82,37 @@ describe('pippy hook end to end', () => {
     assert.match(result.stderr, /run pippy init to brief this project/);
   });
 
+  it('gates what is staged for a commit, not what is only in the working tree', () => {
+    const root = briefed('index');
+    writeFileSync(join(root, 'src', 'core', 'hidden.ts'), 'import { save } from "../shell/save.js";\nexport const leak = save;\n');
+
+    const unstaged = run(root, 'hook', 'git', 'pre-commit');
+    assert.equal(unstaged.status, 0, 'an unstaged leak is not what this commit would carry');
+
+    const add = spawnSync('git', ['add', 'src/core/hidden.ts'], { cwd: root, encoding: 'utf8' });
+    assert.equal(add.status, 0, add.stderr);
+    const staged = run(root, 'hook', 'git', 'pre-commit');
+    assert.equal(staged.status, 2);
+    assert.match(staged.stderr, /boundary\/import/);
+  });
+
+  it('runs the proof on a push, not just a diff scan', () => {
+    const root = briefed('push');
+    // A state past Brief with no trace cannot be shown to have reached its steps.
+    writeFileSync(
+      join(root, '.pippy', 'state.json'),
+      JSON.stringify(
+        { step: 'build', statuses: { brief: 'passed', build: 'active', clean: 'pending', prove: 'pending', ship: 'pending' }, revision: 1 },
+        null,
+        2,
+      ),
+    );
+
+    const result = run(root, 'hook', 'git', 'pre-push');
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /no \.pippy\/trace\.jsonl|recorded trace/);
+  });
+
   it('blocks a git commit that stages a leak', () => {
     const root = briefed('commit');
     writeFileSync(join(root, 'src', 'core', 'leak.ts'), 'import { save } from "../shell/save.js";\nexport const leak = save;\n');

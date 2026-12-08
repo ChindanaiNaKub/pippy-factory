@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 
 export interface WorkingDiff {
   /** Unified diff text with no context lines: only the added lines matter to a sensor. */
@@ -34,6 +35,19 @@ export function readWorkingDiff(root: string, request: DiffRequest = {}): Workin
 
   const untracked = base === undefined && request.staged !== true ? listUntracked(root) : [];
   return { text: result, untracked };
+}
+
+/**
+ * Where git keeps its hooks, asked of git itself so a linked worktree, a common
+ * directory and a configured hooks path all resolve to the folder git will run.
+ * Outside a repository there is no such folder, so the caller must skip instead
+ * of creating one.
+ */
+export function gitHooksDirectory(root: string): string | undefined {
+  const result = spawnSync('git', ['rev-parse', '--git-path', 'hooks'], { cwd: root, encoding: 'utf8' });
+  if (result.error !== undefined || result.status !== 0) return undefined;
+  const path = result.stdout.trim();
+  return path.length === 0 ? undefined : resolve(root, path);
 }
 
 /** A generated file or a wide rename can exceed spawnSync's 1 MiB default and fail as a missing repository. */

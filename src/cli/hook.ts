@@ -50,13 +50,20 @@ function gate(root: string, key: string | undefined, event: string | undefined, 
   return scanGate(root, paths, spec, request);
 }
 
-/** Which gate a hook asks for, read from its own event name before the agent's payload. */
+/**
+ * Which gate a hook asks for. The name arrives in three places - the agent's
+ * field, a git hook's own name, and the payload an agent sends - and the shim
+ * passes the agent first, so a git hook's name is the second word. All three
+ * are read here so no caller has to know which one carries it.
+ */
 function hookKind(key: string | undefined, event: string | undefined, stdin: string): 'stop' | 'commit' | 'edit' {
-  if (key === 'pre-commit') return 'commit';
-  if (key === 'pre-push') return 'stop';
-  const name = (event ?? payloadField(stdin, 'hook_event_name') ?? '').toLowerCase();
+  const names = [key, event, payloadField(stdin, 'hook_event_name')]
+    .filter((name): name is string => typeof name === 'string')
+    .map((name) => name.toLowerCase());
+  if (names.includes('pre-commit')) return 'commit';
+  if (names.includes('pre-push')) return 'stop';
   // Stop, SessionEnd and SubagentStop all mean the agent believes it is finished.
-  if (name.includes('stop') || name.includes('end')) return 'stop';
+  if (names.some((name) => name.includes('stop') || name.includes('end'))) return 'stop';
   return 'edit';
 }
 
