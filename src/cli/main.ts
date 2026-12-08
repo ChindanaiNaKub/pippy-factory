@@ -22,7 +22,7 @@ import {
 } from '../core/index.js';
 import { PIPPY_VERSION } from '../core/version.js';
 
-import { findProjectRoot, hasManifest, pippyPaths, readJson, writeJson, type PippyPaths } from '../shell/index.js';
+import { findProjectRoot, hasManifest, pippyPaths, readJson, STUDIO_DEFAULT_PORT, writeJson, type PippyPaths } from '../shell/index.js';
 import { advance, stateLines } from './advance.js';
 import { AGENT_IDS, describeAdapters, installAdapters, uninstallAdapters, type AgentId } from './adapters.js';
 import { describeDoctor, diagnose } from './doctor.js';
@@ -32,6 +32,7 @@ import { intent } from './intent.js';
 import { serveMcp } from './mcp.js';
 import { loadProject, pipScript, readFactoryState, readVerifiedSpec } from './project.js';
 import { collectFindings, type ScanRequest } from './scan.js';
+import { studioCommand, studioPort } from './studio.js';
 import { watch } from './watch.js';
 import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, prove, type ProveOptions } from './prove.js';
 
@@ -69,6 +70,9 @@ commands:
   --seed <seed>           the seed to run (default ${DEFAULT_SEED}); a failing seed replays exactly
   --runs <n>              how many seeds to try (default ${DEFAULT_RUNS})
   --steps <n>             how many actions in one run (default ${DEFAULT_STEPS})
+  studio [--port <n>]   serve the read-only local page at 127.0.0.1:${STUDIO_DEFAULT_PORT}
+  --open                  try to open that address in a browser
+  --json                  print the address as JSON
   version               print the version
   help                  print this text
 
@@ -96,6 +100,8 @@ interface CliOptions {
   readonly runs: string | null | undefined;
   readonly steps: string | null | undefined;
   readonly interval: string | null | undefined;
+  readonly port: string | null | undefined;
+  readonly open: boolean;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -147,6 +153,14 @@ export async function main(argv: readonly string[]): Promise<number> {
       return scanCommand(root, options);
     case 'prove':
       return proveCommand(root, options);
+    case 'studio': {
+      const port = studioPort(options.port);
+      if (port === undefined) {
+        writeError(`--port must be a whole number from 0 to 65535, not '${options.port ?? ''}'`);
+        return 1;
+      }
+      return studioCommand(root, { port, open: options.open, json: options.json });
+    }
     case 'adapters':
       return adaptersCommand(root, options);
     case 'doctor':
@@ -182,6 +196,8 @@ function parseOptions(args: readonly string[]): CliOptions {
     runs: valueOf(args, '--runs'),
     steps: valueOf(args, '--steps'),
     interval: valueOf(args, '--interval'),
+    port: valueOf(args, '--port'),
+    open: args.includes('--open'),
   };
 }
 

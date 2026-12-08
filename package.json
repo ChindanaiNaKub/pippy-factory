@@ -3,6 +3,14 @@
   "version": "0.5.0",
   "description": "Local-first software factory with Clean Architecture / Core-Shell detection, hash-locked intent specs, AST boundary and AI-slop sensors, seeded simulation and trace refinement, and a 5-step invariant pipeline for coding agents.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChindanaiNaKub/pippy-factory.git"
+  },
+  "homepage": "https://github.com/ChindanaiNaKub/pippy-factory#readme",
+  "bugs": {
+    "url": "https://github.com/ChindanaiNaKub/pippy-factory/issues"
+  },
   "type": "module",
   "bin": {
     "pippy": "./dist/src/cli/main.js",
@@ -26,6 +34,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "plugins",
     "LICENSE",
     "README.md",

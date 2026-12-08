@@ -148,4 +148,7 @@ export type { ShellCrash, SimShell } from './simShell.js';
 export { exploreTransitions, seedForRun, simulate } from './simulate.js';
 export type { SimulationOptions, SimulationReport, SimulationViolation, TransitionExploration } from './simulate.js';
 
+export { escapeHtml, studioHtml, studioView } from './studio.js';
+export type { StudioInputs, StudioProofView, StudioStepView, StudioView } from './studio.js';
+
 export { checkTamper, isTestFile } from './tamper.js';
