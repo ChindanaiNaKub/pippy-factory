@@ -94,9 +94,10 @@ interface CliOptions {
   readonly diff: boolean;
   readonly staged: boolean;
   readonly base: string | undefined;
-  readonly seed: string | undefined;
-  readonly runs: string | undefined;
-  readonly steps: string | undefined;
+  /** A flag's value; null when the flag was given without one, undefined when absent. */
+  readonly seed: string | null | undefined;
+  readonly runs: string | null | undefined;
+  readonly steps: string | null | undefined;
 }
 
 interface ProjectState {
@@ -162,38 +163,52 @@ function parseOptions(args: readonly string[]): CliOptions {
     json: args.includes('--json'),
     diff: args.includes('--diff'),
     staged: args.includes('--staged'),
-    base: valueOf(args, '--base'),
+    base: valueOf(args, '--base') ?? undefined,
     seed: valueOf(args, '--seed'),
     runs: valueOf(args, '--runs'),
     steps: valueOf(args, '--steps'),
   };
 }
 
-function valueOf(args: readonly string[], flag: string): string | undefined {
+function valueOf(args: readonly string[], flag: string): string | null | undefined {
   const index = args.indexOf(flag);
   if (index === -1) return undefined;
   const value = args[index + 1];
-  return value !== undefined && !value.startsWith('--') ? value : undefined;
+  return value !== undefined && !value.startsWith('--') ? value : null;
 }
 
-/** A number a person typed; anything else keeps the default so a typo never decides a gate. */
-function positiveInt(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) return fallback;
+/** A whole number above zero, or undefined when what was typed is not one. */
+function wholeNumber(raw: string, fallback: number): number | undefined {
+  if (raw.length === 0) return fallback;
   const value = Number(raw);
-  return Number.isInteger(value) && value > 0 ? value : fallback;
+  return Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
-function proveRequest(options: CliOptions): ProveOptions {
-  return {
-    seed: options.seed ?? DEFAULT_SEED,
-    runs: positiveInt(options.runs, DEFAULT_RUNS),
-    steps: positiveInt(options.steps, DEFAULT_STEPS),
-    json: options.json,
-  };
+/**
+ * A gate reads its own numbers: a seed, run count or step count that cannot mean
+ * what it says stops the command, because a silently different proof is worse
+ * than no proof.
+ */
+function proveRequest(options: CliOptions): ProveOptions | { readonly error: string } {
+  if (options.seed === null) return { error: '--seed needs a value' };
+  if (options.runs === null) return { error: '--runs needs a number' };
+  if (options.steps === null) return { error: '--steps needs a number' };
+
+  const runs = wholeNumber(options.runs ?? '', DEFAULT_RUNS);
+  if (runs === undefined) return { error: `--runs must be a whole number above zero, not '${options.runs ?? ''}'` };
+  const steps = wholeNumber(options.steps ?? '', DEFAULT_STEPS);
+  if (steps === undefined) return { error: `--steps must be a whole number above zero, not '${options.steps ?? ''}'` };
+
+  return { seed: options.seed ?? DEFAULT_SEED, runs, steps, json: options.json };
 }
 
 function proveCommand(root: string, options: CliOptions): number {
-  const outcome = prove(root, proveRequest(options));
+  const request = proveRequest(options);
+  if ('error' in request) {
+    writeError(request.error);
+    return 1;
+  }
+  const outcome = prove(root, request);
   if (outcome.lines.length > 0) for (const line of outcome.lines) write(line);
   if (outcome.lines.length === 0 && outcome.code !== 0) for (const error of outcome.errors) writeError(error);
   if (options.json) writeJsonLine(outcome.payload);

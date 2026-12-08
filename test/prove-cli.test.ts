@@ -40,6 +40,25 @@ describe('pippy prove end to end', () => {
     assert.equal(again.stdout, first.stdout);
   });
 
+  it('refuses a seed, run count or step count it cannot mean', () => {
+    const root = briefed('arguments');
+
+    for (const [args, message] of [
+      [['--runs', '0'], /--runs must be a whole number above zero, not '0'/],
+      [['--steps', 'abc'], /--steps must be a whole number above zero, not 'abc'/],
+      [['--seed'], /--seed needs a value/],
+      [['--steps'], /--steps needs a number/],
+    ] as const) {
+      const result = run(root, 'prove', ...args);
+      assert.equal(result.status, 1, `pippy prove ${args.join(' ')} should be refused`);
+      assert.match(result.stderr, message);
+    }
+
+    const fine = run(root, 'prove', '--runs', '2', '--steps', '8');
+    assert.equal(fine.status, 0, fine.stderr);
+    assert.match(fine.stdout, /2 seeds · \d+ moves/);
+  });
+
   it('refuses a project that was never briefed', () => {
     const root = repo({ 'package.json': JSON.stringify({ name: 'unbriefed', scripts: {} }) });
     const result = run(root, 'prove');
