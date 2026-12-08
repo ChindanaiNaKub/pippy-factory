@@ -1,52 +1,38 @@
 #!/usr/bin/env node
 import {
-  FACTORY_STEPS,
+  FACTORY_ACTIONS,
   agentDiagnostics,
   buildSpec,
-  checkInvariants,
   countFindings,
   createSpecLock,
-  formatTrace,
   hashSpec,
-  intentPrompt,
-  isComplete,
-  moveOf,
-  parseIntent,
   parseSpec,
   parseSpecLock,
   shortDigest,
   stepDefinition,
-  transition,
   validateSpec,
-  verifyIntent,
   verifySpecLock,
   type FactoryAction,
   type FactorySpec,
-  type FactoryState,
   type Finding,
   type FindingCounts,
   type LayerModel,
   type RepoContext,
   type SpecLock,
 } from '../core/index.js';
+import { PIPPY_VERSION } from '../core/version.js';
 
-import {
-  appendLine,
-  findProjectRoot,
-  hasManifest,
-  pippyPaths,
-  readJson,
-  writeJson,
-  writeLines,
-  writeState,
-  type PippyPaths,
-} from '../shell/index.js';
+import { findProjectRoot, hasManifest, pippyPaths, readJson, writeJson, type PippyPaths } from '../shell/index.js';
+import { advance, stateLines } from './advance.js';
+import { describeAdapters, installAdapters } from './adapters.js';
 import { glance } from './glance.js';
+import { hookRoot, readHookInput, runHook } from './hook.js';
 import { intent } from './intent.js';
-import { loadProject, readFactoryState, readVerifiedSpec } from './project.js';
+import { serveMcp } from './mcp.js';
+import { loadProject, pipScript, readFactoryState, readVerifiedSpec } from './project.js';
 import { collectFindings, type ScanRequest } from './scan.js';
 import { watch } from './watch.js';
-import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, checkRecordedTrace, prove, type ProveOptions } from './prove.js';
+import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, prove, type ProveOptions } from './prove.js';
 
 const WATCH_INTERVAL_MS = 500;
 
@@ -73,6 +59,9 @@ commands:
   scan --agent          one terse repair line per finding, for a coding agent
   scan --staged         scan only what is staged for commit
   scan --base <ref>     scan only what this branch adds over a ref
+  adapters [--no-adapters] wire the factory into every agent this project uses
+  mcp                   speak the Model Context Protocol on stdio, for any coding agent
+  hook [agent] [event]  the lifecycle gate an agent hook calls: exit 2 blocks the change
   prove [options]       simulate seeded runs and check every recorded move against the locked spec
   --seed <seed>           the seed to run (default ${DEFAULT_SEED}); a failing seed replays exactly
   --runs <n>              how many seeds to try (default ${DEFAULT_RUNS})
@@ -94,6 +83,7 @@ interface CliOptions {
   readonly yes: boolean;
   readonly no: boolean;
   readonly once: boolean;
+  readonly noAdapters: boolean;
   /** A flag's value; null when the flag was given without one, undefined when absent. */
   readonly seed: string | null | undefined;
   readonly runs: string | null | undefined;
@@ -110,7 +100,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (command === 'version' || command === '--version' || command === '-v') {
-    write('pippy 0.4.0');
+    write(`pippy ${PIPPY_VERSION}`);
     return 0;
   }
 
@@ -150,6 +140,12 @@ export async function main(argv: readonly string[]): Promise<number> {
       return scanCommand(root, options);
     case 'prove':
       return proveCommand(root, options);
+    case 'adapters':
+      return adaptersCommand(root, options);
+    case 'mcp':
+      return serveMcp(root);
+    case 'hook':
+      return hookCommand(rest);
     default:
       writeError(`unknown command: ${command}`);
       write(USAGE);
@@ -168,6 +164,7 @@ function parseOptions(args: readonly string[]): CliOptions {
     yes: args.includes('--yes'),
     no: args.includes('--no'),
     once: args.includes('--once'),
+    noAdapters: args.includes('--no-adapters'),
     seed: valueOf(args, '--seed'),
     runs: valueOf(args, '--runs'),
     steps: valueOf(args, '--steps'),
@@ -260,7 +257,36 @@ function initCommand(root: string, options: CliOptions): number {
   write(`  Project ${spec.project} · ${describeLanguages(project.context)}`);
   write(`  Layers ${project.layers.kind} (${project.layers.layers.length}) · ${describeCommands(project.context)}`);
   write(`  Spec locked sha256 ${shortDigest(lock.digest)} · next: ${step.purpose}`);
+
+  // The adapters are how an agent hears about the factory at all, so init wires them
+  // unless a person says no, and every file it cannot safely merge is left alone.
+  if (!options.noAdapters) for (const line of describeAdapters(installAdapters(root, { script: pipScript() }))) write(line);
   return 0;
+}
+
+/** `pippy adapters` on its own: wire an already briefed project, or refresh what is there. */
+function adaptersCommand(root: string, options: CliOptions): number {
+  if (options.noAdapters) {
+    writeError('--no-adapters is what skips wiring; run pippy adapters on its own to wire it');
+    return 1;
+  }
+  for (const line of describeAdapters(installAdapters(root, { script: pipScript() }))) write(line);
+  return 0;
+}
+
+/**
+ * The hook entry every agent config calls. The agent's payload names the event;
+ * a git hook names it as the first argument. Only the repair lines reach stderr,
+ * because a hook that prints anything else becomes noise in the agent's context.
+ */
+function hookCommand(args: readonly string[]): number {
+  const key = args.find((argument) => !argument.startsWith('-'));
+  const event = args.filter((argument) => !argument.startsWith('-'))[1];
+  const stdin = readHookInput();
+  const outcome = runHook(hookRoot(stdin), key, event, stdin);
+  if (outcome.notice !== undefined) writeError(outcome.notice);
+  for (const line of outcome.lines) process.stderr.write(`${line}\n`);
+  return outcome.code;
 }
 
 function specCommand(specPath: string, lockPath: string, subcommand: string, options: CliOptions): number {
@@ -305,75 +331,32 @@ function specCommand(specPath: string, lockPath: string, subcommand: string, opt
 }
 
 function stepCommand(root: string, paths: PippyPaths, subcommand: string): number {
-  const read = readVerifiedSpec(paths);
-  if ('error' in read) {
-    writeError(read.error);
-    return read.code;
-  }
-  const saved = readFactoryState(paths);
-  if ('error' in saved) {
-    writeError(saved.error);
-    return 1;
-  }
-  const spec = read.spec;
-  const state = saved.state;
-
-  if (subcommand === 'status') {
-    writeStateOutput(state);
-    return 0;
-  }
-
-  const actions: readonly FactoryAction[] = ['pass', 'fail', 'retry', 'restart'];
-  if (!actions.includes(subcommand as FactoryAction)) {
+  const actions = FACTORY_ACTIONS as readonly string[];
+  if (subcommand !== 'status' && !actions.includes(subcommand)) {
     writeError(`unknown step command: ${subcommand}`);
     return 1;
   }
 
-  const action = subcommand as FactoryAction;
-  // The saved state has to be where the recorded moves end, or a hand-edited file could skip a gate.
-  // A restart is the way out of a broken trace, so it is never the action that check blocks.
-  if (action !== 'restart') {
-    const recorded = checkRecordedTrace(root, spec);
-    if (recorded.length > 0) {
-      writeError('the recorded trace does not reach the saved state, so the step stays put:');
-      for (const violation of recorded.slice(0, 2)) writeError(`  ${violation.rule} · ${violation.reason}`);
-      writeError('run pippy step restart to begin again, or pippy prove to see the whole proof');
-      return 2;
+  if (subcommand === 'status') {
+    // Status still reads the lock: a tampered spec is what a person most needs to see here.
+    const read = readVerifiedSpec(paths);
+    if ('error' in read) {
+      writeError(read.error);
+      return read.code;
     }
+    const saved = readFactoryState(paths);
+    if ('error' in saved) {
+      writeError(saved.error);
+      return 1;
+    }
+    for (const line of stateLines(saved.state)) write(line);
+    return 0;
   }
 
-  if (action === 'pass' && (state.step === 'prove' || state.step === 'ship')) {
-    const outcome = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
-    if (outcome.code !== 0) {
-      writeError(`prove did not pass, so the step stays at ${stepDefinition(state.step).title}:`);
-      for (const error of outcome.errors.slice(0, 2)) writeError(`  ${error}`);
-      return 2;
-    }
-  }
-
-  // Ship is the one gate a machine cannot close on its own: a person says the change matches the intent.
-  if (action === 'pass' && state.step === 'ship') {
-    const prompt = intentPrompt(spec.layers.kind);
-    const verification = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt);
-    if (!verification.confirmed) {
-      writeError(`ship needs the intent check: ${prompt.question}`);
-      writeError(`${verification.reason}; run pippy intent --yes once the change matches it`);
-      return 2;
-    }
-  }
-
-  const result = transition(state, action);
-  if (!result.ok) {
-    writeError(result.reason);
-    return 1;
-  }
-  writeState(paths.state, result.state);
-  const line = formatTrace([moveOf(state, action, result.state)]);
-  // A restart begins a new history, so a trace left behind by the old one does not carry over.
-  if (action === 'restart') writeLines(paths.trace, [line]);
-  else appendLine(paths.trace, line);
-  writeStateOutput(result.state);
-  return 0;
+  const outcome = advance(root, paths, subcommand as FactoryAction);
+  for (const line of outcome.lines) write(line);
+  for (const error of outcome.errors) writeError(error);
+  return outcome.code;
 }
 
 /**
@@ -431,27 +414,6 @@ function writeScan(counts: FindingCounts, findings: readonly Finding[], files: n
     write(`  ${entry.severity === 'block' ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message}`);
   }
   if (findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
-}
-
-function writeStateOutput(state: FactoryState): void {
-  const complete = isComplete(state);
-  const current = stepDefinition(state.step);
-  const bar = FACTORY_STEPS.map((step) => {
-    const status = state.statuses[step];
-    if (status === 'passed') return '●';
-    if (status === 'active') return '◉';
-    if (status === 'blocked') return '✕';
-    return '○';
-  }).join('─');
-
-  write(`pippy step · ${bar} · revision ${state.revision}`);
-  if (complete) {
-    write(`  ${current.title}: all five steps passed · ready to ship`);
-    return;
-  }
-  write(`  ${current.title} (${state.statuses[state.step]}) · ${current.purpose}`);
-  const violations = checkInvariants(state);
-  if (violations.length > 0) write(`  invariant violations: ${violations.join(', ')}`);
 }
 
 function writeSpec(spec: FactorySpec): void {

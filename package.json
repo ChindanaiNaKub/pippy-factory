@@ -1,6 +1,6 @@
 {
   "name": "pippy-factory",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local-first software factory with Clean Architecture / Core-Shell detection, hash-locked intent specs, AST boundary and AI-slop sensors, seeded simulation and trace refinement, and a 5-step invariant pipeline for coding agents.",
   "license": "MIT",
   "type": "module",

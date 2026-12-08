@@ -8,7 +8,7 @@ Thank you for helping build `pippy-factory`.
 
 - **`src/core/` (Deterministic Core):** Pure state transitions, canonical hashing, spec-lock verification, context inference, adaptive layer classification, the source lexer, every sensor, and the seeded simulator with its in-memory shell and diff-tamper rules. Never import `node:fs`, `node:child_process`, `node:net`, or read `Date.now()`, `Math.random()`, `process.env`, or `fetch` inside `src/core/`. pippy scans itself, so a leak in Core fails `npm run check` through `pippy scan`.
 - **`src/shell/` (Non-Deterministic Shell):** Filesystem scanning, `.pippy/` persistence (spec, state, the recorded trace and the intent answer), git diff reading, and the wall clock the watch strip shows.
-- **`src/cli/` (CLI Entrypoint):** Argument parsing, exit codes (`0` ready, `1` error, `2` blocked/tampered), and stdout/stderr wiring.
+- **`src/cli/` (CLI Entrypoint):** Argument parsing, exit codes (`0` ready, `1` error, `2` blocked/tampered), stdout/stderr wiring, the one `advance()` every surface moves through, the agent adapters and the MCP server.
 
 Inner layers never depend on outer layers: `cli -> shell -> core`.
 
@@ -36,3 +36,6 @@ npm run check
 8. Preserve zero runtime dependencies and local-only, zero-telemetry behavior.
 9. Keep human-facing output concise (at most 4 scannable chunks) and agent-facing errors terse and actionable. `src/core/card.ts` owns that cap: `glanceCard` returns exactly four chunks, `watchStrip` one line and `agentDiagnostics` at most four repair lines; a test asserts the card keeps the cap for any state and any findings.
 10. The intent check is the one gate a machine cannot close: it is recorded against the spec digest and question, and Ship refuses a missing, stale or negative answer. Keep it that way.
+11. Every surface moves the factory through `advance()` in `src/cli/advance.ts`. The MCP tool, a hook and `pippy step` must refuse the same moves for the same reasons; `test/formal-advance.test.ts` walks every reachable state and every action to hold that true.
+12. The MCP surface is `src/core/mcp.ts` (pure protocol) plus `src/cli/mcp.ts` (the wiring). Nothing but protocol lines goes to stdout there. Tool answers stay as terse as the card: one line for a clean change, at most four repair lines.
+13. Adapters merge, never replace: preserve unknown keys and existing entries, parse a file before touching it, skip one you cannot parse, and write nothing on a second run. `test/adapters.test.ts` checks each of those on a config that already had content.

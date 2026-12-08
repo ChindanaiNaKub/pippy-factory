@@ -1,0 +1,164 @@
+import { createInterface } from 'node:readline';
+import {
+  MCP_SERVER_NAME,
+  PIPPY_VERSION,
+  agentDiagnostics,
+  handleMcpMessage,
+  invalidRequest,
+  MCP_ERRORS,
+  parseMcpLine,
+  parseSpec,
+  shortDigest,
+  verifySpecLock,
+  parseSpecLock,
+  hashSpec,
+  type FactoryAction,
+  type McpHandlers,
+  type McpToolOutcome,
+  type RepoContext,
+} from '../core/index.js';
+import { pippyPaths, readJson } from '../shell/index.js';
+import { advance, stateLines } from './advance.js';
+import { glance } from './glance.js';
+import { loadProject, readFactoryState } from './project.js';
+import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, prove } from './prove.js';
+import { collectFindings } from './scan.js';
+
+/**
+ * `pippy mcp`: the same factory an agent's terminal sees, spoken over stdio.
+ * Nothing is written to stdout except protocol lines, because a stray print
+ * would corrupt the stream and cost the agent its tools.
+ */
+export async function serveMcp(root: string): Promise<number> {
+  const handlers = handlersFor(root);
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+
+  // One request at a time, so a slow proof cannot interleave its reply with another call.
+  let queue: Promise<void> = Promise.resolve();
+  lines.on('line', (line) => {
+    queue = queue.then(() => answer(line, handlers));
+  });
+
+  await new Promise<void>((resolve) => lines.once('close', resolve));
+  await queue;
+  return 0;
+}
+
+async function answer(line: string, handlers: McpHandlers): Promise<void> {
+  const parsed = parseMcpLine(line);
+  if (parsed.kind === 'empty') return;
+  if (parsed.kind === 'invalid') {
+    emit(invalidRequest(parsed.reason));
+    return;
+  }
+  try {
+    const reply = await handleMcpMessage(parsed.message, handlers);
+    if (reply !== undefined) emit(reply);
+  } catch (error) {
+    // A tool that throws is still a request that needs an answer, or the client waits forever.
+    emit({ jsonrpc: '2.0', id: null, error: { code: MCP_ERRORS.internal, message: 'the tool failed to answer' } });
+    process.stderr.write(`pippy: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
+function emit(value: unknown): void {
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+}
+
+function handlersFor(root: string): McpHandlers {
+  return {
+    serverInfo: { name: MCP_SERVER_NAME, version: PIPPY_VERSION },
+    callTool: (name, args): McpToolOutcome => {
+      switch (name) {
+        case 'factory_status':
+          return statusTool(root);
+        case 'factory_context':
+          return contextTool(root);
+        case 'scan_diff':
+          return scanTool(root, args);
+        case 'check_invariants':
+          return proveTool(root, args);
+        case 'factory_advance':
+          return advanceTool(root, args);
+        default:
+          return { text: `unknown tool: ${name}`, failed: true };
+      }
+    },
+    readResource: (uri): McpToolOutcome => (uri === 'pippy://context' ? contextTool(root) : statusTool(root)),
+  };
+}
+
+/** The four chunks of the card, so the agent reads exactly what a person reads. */
+function statusTool(root: string): McpToolOutcome {
+  const card = glance(root, { diff: false, staged: false, base: undefined });
+  if (card.errors.length > 0) return { text: card.errors.join('\n'), failed: card.code === 1 };
+  return { text: card.lines.join('\n') };
+}
+
+function contextTool(root: string): McpToolOutcome {
+  const project = loadProject(root);
+  const paths = pippyPaths(root);
+  const spec = parseSpec(readJson(paths.spec));
+  const locked = spec === undefined ? undefined : verifySpecLock(spec, parseSpecLock(readJson(paths.lock)));
+  const state = readFactoryState(paths);
+
+  const lines = [
+    `pippy context · ${project.context.projectName} · ${describeLanguages(project.context)}`,
+    `Commands ${project.context.commands.map((command) => command.id).join(', ') || 'none detected'}`,
+    `Layers ${project.layers.kind} · ${project.layers.layers.length} layers · ${project.layers.dependencyRule}`,
+  ];
+  if (spec === undefined) {
+    lines.push('Spec no readable .pippy/spec.json · run pippy init');
+    return { text: lines.join('\n') };
+  }
+  const digest = shortDigest(hashSpec(spec));
+  const status = locked?.ok === true ? `spec ${digest}` : 'spec tampered';
+  const step = 'state' in state ? `step ${state.state.step} (${state.state.statuses[state.state.step]})` : 'state unreadable';
+  lines.push(`${status} · ${spec.invariants.length} invariants · ${spec.transitions.length} transitions · ${step}`);
+  return { text: lines.join('\n') };
+}
+
+/** A change-scoped scan: clean says so in one line, a bad change gets at most four repairs. */
+function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToolOutcome {
+  const collected = collectFindings(root, {
+    diff: true,
+    staged: args['staged'] === true,
+    base: typeof args['base'] === 'string' && args['base'].length > 0 ? args['base'] : undefined,
+  });
+  if ('error' in collected) return { text: collected.error, failed: true };
+  const findings = collected.facts.findings;
+  if (findings.length === 0) return { text: 'clean · no finding in this change' };
+  return { text: agentDiagnostics(findings).join('\n') };
+}
+
+function proveTool(root: string, args: Readonly<Record<string, unknown>>): McpToolOutcome {
+  const seed = typeof args['seed'] === 'string' && args['seed'].length > 0 ? args['seed'] : DEFAULT_SEED;
+  const runs = positiveInt(args['runs']) ?? DEFAULT_RUNS;
+  const steps = positiveInt(args['steps']) ?? DEFAULT_STEPS;
+  const outcome = prove(root, { seed, runs, steps, json: false });
+  if (outcome.lines.length > 0) return { text: outcome.lines.join('\n') };
+  return { text: outcome.errors.join('\n'), failed: outcome.code === 1 };
+}
+
+/** The move itself, through the same gate the terminal uses. */
+function advanceTool(root: string, args: Readonly<Record<string, unknown>>): McpToolOutcome {
+  const action = args['action'];
+  if (!isFactoryAction(action)) return { text: 'factory_advance needs an action: pass, fail, retry or restart', failed: true };
+  const outcome = advance(root, pippyPaths(root), action);
+  if (outcome.errors.length > 0) return { text: outcome.errors.join('\n'), failed: outcome.code === 1 };
+  return { text: stateLines(outcome.state as NonNullable<typeof outcome.state>).join('\n') };
+}
+
+function isFactoryAction(value: unknown): value is FactoryAction {
+  return value === 'pass' || value === 'fail' || value === 'retry' || value === 'restart';
+}
+
+function positiveInt(value: unknown): number | undefined {
+  const number = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  return Number.isInteger(number) && number > 0 ? number : undefined;
+}
+
+function describeLanguages(context: RepoContext): string {
+  if (context.languages.length === 0) return 'no source files yet';
+  return context.languages.map((entry) => `${entry.language} ${entry.files}`).join(', ');
+}

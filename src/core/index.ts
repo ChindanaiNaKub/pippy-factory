@@ -17,6 +17,33 @@ export type { FactoryAction, FactoryState, Invariant, StepStatus, TransitionResu
 
 export { canonicalJson, sha256Hex, shortDigest } from './canonical.js';
 
+export { MCP_SERVER_NAME, PIPPY_VERSION } from './version.js';
+
+export { advanceNeedsIntent, advanceNeedsProof, decideAdvance } from './advance.js';
+export type { AdvanceDecision, AdvanceGates } from './advance.js';
+
+export {
+  MCP_ERRORS,
+  MCP_PROTOCOL_VERSION,
+  MCP_RESOURCES,
+  MCP_TOOLS,
+  handleMcpMessage,
+  invalidRequest,
+  parseError,
+  parseMcpLine,
+  parseMcpMessage,
+} from './mcp.js';
+export type {
+  McpError,
+  McpHandlers,
+  McpMessage,
+  McpReply,
+  McpResource,
+  McpTool,
+  McpToolOutcome,
+  ParsedLine,
+} from './mcp.js';
+
 export {
   CANONICAL_TRANSITIONS,
   buildSpec,

@@ -15,6 +15,7 @@ export const SKIPPED_DIRECTORIES = new Set([
   '__pycache__',
   'target',
   'vendor',
+  '.opencode',
   '.next',
   '.nuxt',
   '.cache',

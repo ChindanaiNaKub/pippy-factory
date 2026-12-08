@@ -1,4 +1,4 @@
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import {
   detectLayers,
   hashSpec,
@@ -20,6 +20,15 @@ export interface ProjectState {
   readonly scan: ScanResult;
   readonly context: RepoContext;
   readonly layers: LayerModel;
+}
+
+/**
+ * The built CLI an agent config should call. It is the file running now, so a
+ * linked binary, a local checkout and a global install all name themselves
+ * honestly instead of guessing an install path.
+ */
+export function pipScript(): string {
+  return resolve(process.argv[1] ?? '');
 }
 
 /** Reads the repository the way every command does, so two commands never disagree about layers. */

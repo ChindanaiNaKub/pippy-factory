@@ -34,9 +34,70 @@ pippy init
 pippy glance
 ```
 
-Configuring an agent to call pippy is the next step of the plan, not part of this
-version: v1 runs the factory from a terminal, a git hook or any program that can
-run a command.
+`pippy init` also wires the factory into the agents this project uses, and
+`pippy adapters` re-runs that wiring alone.
+
+## Use it from the agent you already have
+
+There is one engine and four thin ways in: MCP, lifecycle hooks, git and the
+terminal. Nothing about your agent changes; pippy only adds a gate it can call.
+
+```bash
+pippy adapters          # wire every agent below, changing nothing that was there
+pippy mcp               # speak MCP on stdio: five tools and two resources
+pippy hook <agent>      # what a lifecycle hook calls; exit 2 blocks the change
+```
+
+| Agent | What `pippy init` writes |
+| --- | --- |
+| Claude Code | `.mcp.json`, `.claude/settings.json` PostToolUse and Stop hooks |
+| Codex CLI | `.codex/config.toml` `[mcp_servers.pippy]`, `.codex/hooks.json`, `AGENTS.md` |
+| OpenCode | `opencode.json` `mcp.servers.pippy`, `.opencode/plugins/pippy-factory.ts` |
+| Cursor | `.cursor/mcp.json`, `.cursor/rules/pippy.mdc` |
+| Anything else | `AGENTS.md` rules, `.git/hooks/pre-commit` and `pre-push` |
+
+Every file is merged, never replaced: an MCP server or hook you already had stays
+exactly where it was, a TOML section is only appended when it is missing, and a
+git hook that already existed is renamed to `<name>.pippy-local` and still runs
+first. Running the adapters twice writes nothing the second time.
+
+Codex loads a project `.codex/` only when the repository is trusted, so mark the
+project trusted once if pippy does not appear there.
+
+### The MCP server
+
+`pippy mcp` is a stdio server with no dependencies, so any agent that speaks MCP
+can drive the factory without a configuration of its own.
+
+| Tool | Answers |
+| --- | --- |
+| `factory_status` | the same four chunks as `pippy glance` |
+| `factory_context` | languages, commands, layers, the locked spec and the step |
+| `scan_diff` | `clean` in one line, or at most four repair lines for the change |
+| `check_invariants` | the proof verdict, with the seed that replays a failure |
+| `factory_advance` | pass, fail, retry or restart, refused exactly when the terminal refuses |
+
+It also serves `pippy://context` and `pippy://status` as resources. A tool that
+cannot answer says so as an error result; a blocked change is an ordinary
+answer, because an agent should read the repair, not a failure.
+
+`factory_advance` runs the same gates as `pippy step`: an untrusted trace, an
+uncleared proof and an unanswered intent check all refuse the move and leave the
+saved state untouched, so an agent cannot skip a gate by asking over MCP.
+
+### Hooks
+
+A hook is a command whose exit code is the whole conversation:
+
+```
+pippy hook claude      # PostToolUse: scan the change, exit 2 when it blocks
+pippy hook claude      # Stop: run the proof and the whole-project scan
+```
+
+At most four repair lines reach stderr and nothing reaches stdout, so the agent
+reads a fix and not a report. A hook on a project that was never briefed, on a
+payload that is not JSON, or on a pippy bug exits `0` with one line, because a
+hook must never be the reason someone cannot work.
 
 ## The 2-second glance
 
@@ -206,6 +267,9 @@ pippy scan [--diff]      every sensor on the whole project, or on what changed
 pippy spec show          print the locked spec
 pippy spec verify        check the spec against its lock
 pippy spec lock          re-lock after a reviewed change
+pippy adapters           wire the agents this project uses, without replacing their config
+pippy mcp                the Model Context Protocol server on stdio
+pippy hook [agent] [event]  the gate an agent hook calls; exit 2 blocks
 pippy prove [options]    simulate, check every transition and the recorded trace
   --seed <seed>            the seed to run (default pippy); a failing seed replays
   --runs <n>               how many seeds to try (default 8)
@@ -230,7 +294,7 @@ pippy practices the model it enforces:
 
 - `src/core/` - pure, deterministic: state machine, invariants, canonical hashing, spec and lock rules, layer and context inference, the source lexer, every sensor, and the seeded simulator with its in-memory shell. No filesystem, network, clock, randomness or environment; even its random numbers come from a seed.
 - `src/shell/` - the world: filesystem scanning, manifests, git diff, `.pippy/` persistence.
-- `src/cli/` - argument parsing, exit codes and terminal output.
+- `src/cli/` - argument parsing, exit codes, terminal output, the adapters and the MCP server. The move itself lives once, in `src/cli/advance.ts`, so the terminal, a hook and an MCP tool cannot disagree about a gate.
 
 Dependencies point inward only: `cli -> shell -> core`.
 
@@ -246,7 +310,9 @@ npm run check
 The sensors are pure functions over file text, so a test plants a violation in a
 string and asserts which rule fired and on which line; `test/scan-cli.test.ts` and
 `test/prove-cli.test.ts` run the built CLI against throwaway git repositories for the
-end-to-end behaviour.
+end-to-end behaviour. `test/mcp-cli.test.ts` drives a real `pippy mcp` session over
+a pipe, and `test/adapters.test.ts` checks every config merge against a file that
+already had something in it.
 
 pippy does not shell out to Quint, Dafny or Z3. Its invariants are checked by seeded
 simulation and by walking the machine's reachable states, which needs no external

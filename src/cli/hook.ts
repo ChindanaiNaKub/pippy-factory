@@ -1,0 +1,132 @@
+import { readFileSync, statSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import {
+  agentDiagnostics,
+  countFindings,
+  parseSpec,
+  parseSpecLock,
+  verifySpecLock,
+  type FactorySpec,
+  type Finding,
+} from '../core/index.js';
+import { readJson, type PippyPaths } from '../shell/index.js';
+import { findProjectRoot } from '../shell/index.js';
+import { pippyPaths } from '../shell/index.js';
+import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, prove } from './prove.js';
+import { collectFindings, type ScanRequest } from './scan.js';
+
+export interface HookOutcome {
+  readonly code: number;
+  /** Terse repair lines for the agent; empty means the change passed. */
+  readonly lines: readonly string[];
+  /** One explanation for a hook that cannot gate, such as a project that is not briefed. */
+  readonly notice: string | undefined;
+}
+
+/**
+ * The lifecycle hook every agent calls: an edit is checked against the change it
+ * made, and a stop is checked against the whole proof. The exit code is the
+ * contract (2 blocks), the lines are for the agent and stay at most four, and a
+ * broken pippy never takes the agent down with it, because a hook that throws
+ * would stop work the factory exists to guide.
+ */
+export function runHook(root: string, key: string | undefined, event: string | undefined, stdin: string): HookOutcome {
+  try {
+    return gate(root, key, event, stdin);
+  } catch (error) {
+    return { code: 0, lines: [], notice: `pippy hook could not run: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+function gate(root: string, key: string | undefined, event: string | undefined, stdin: string): HookOutcome {
+  const paths = pippyPaths(root);
+  const spec = parseSpec(readJson(paths.spec));
+  if (spec === undefined) return { code: 0, lines: [], notice: 'run pippy init to brief this project' };
+
+  const kind = hookKind(key, event, stdin);
+  if (kind === 'stop') return stopGate(root, paths);
+  const request: ScanRequest =
+    kind === 'commit' ? { diff: false, staged: true, base: undefined } : { diff: true, staged: false, base: undefined };
+  return scanGate(root, paths, spec, request);
+}
+
+/** Which gate a hook asks for, read from its own event name before the agent's payload. */
+function hookKind(key: string | undefined, event: string | undefined, stdin: string): 'stop' | 'commit' | 'edit' {
+  if (key === 'pre-commit') return 'commit';
+  if (key === 'pre-push') return 'stop';
+  const name = (event ?? payloadField(stdin, 'hook_event_name') ?? '').toLowerCase();
+  // Stop, SessionEnd and SubagentStop all mean the agent believes it is finished.
+  if (name.includes('stop') || name.includes('end')) return 'stop';
+  return 'edit';
+}
+
+function scanGate(root: string, paths: PippyPaths, spec: FactorySpec, request: ScanRequest): HookOutcome {
+  const locked = verifySpecLock(spec, parseSpecLock(readJson(paths.lock)));
+  if (!locked.ok) return { code: 2, lines: [`${locked.reason}; review it, then run pippy spec lock`], notice: undefined };
+
+  const collected = collectFindings(root, request);
+  if ('error' in collected) return { code: 0, lines: [], notice: collected.error };
+  return fromFindings(collected.facts.findings, root);
+}
+
+function stopGate(root: string, paths: PippyPaths): HookOutcome {
+  const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
+  const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
+  const findings = 'error' in collected ? [] : collected.facts.findings;
+
+  if (proof.code === 0 && countFindings(findings).blocking === 0) return { code: 0, lines: [], notice: undefined };
+
+  const reasons = proof.errors.length > 0 ? proof.errors : agentDiagnostics(findings);
+  return { code: 2, lines: reasons.slice(0, 4).map((line) => oneLine(line, root)), notice: undefined };
+}
+
+function fromFindings(findings: readonly Finding[], root: string): HookOutcome {
+  const counts = countFindings(findings);
+  if (counts.blocking === 0 && counts.warnings === 0) return { code: 0, lines: [], notice: undefined };
+  return {
+    code: counts.blocking > 0 ? 2 : 0,
+    lines: agentDiagnostics(findings).map((line) => oneLine(line, root)),
+    notice: undefined,
+  };
+}
+
+/** A finding already names a project-relative path; an absolute one is shortened to match. */
+function oneLine(line: string, root: string): string {
+  if (!line.startsWith(resolve(root))) return line;
+  return relative(root, line);
+}
+
+function payloadField(stdin: string, field: string): string | undefined {
+  try {
+    const value = JSON.parse(stdin) as Record<string, unknown>;
+    const found = value[field];
+    return typeof found === 'string' ? found : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The folder a hook gates: the payload's cwd when it names a real folder, otherwise this process. */
+export function hookRoot(stdin: string): string {
+  const cwd = payloadField(stdin, 'cwd');
+  return cwd !== undefined && isDirectory(cwd) ? findProjectRoot(cwd) : findProjectRoot(process.cwd());
+}
+
+/** A stale cwd in a payload is not worth failing a hook over, so it only means "this process". */
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Reads what the agent sent, bounded so a huge payload cannot hang the edit. */
+export function readHookInput(): string {
+  if (process.stdin.isTTY) return '';
+  try {
+    return readFileSync(0, { encoding: 'utf8' }).slice(0, 256 * 1024);
+  } catch {
+    return '';
+  }
+}
