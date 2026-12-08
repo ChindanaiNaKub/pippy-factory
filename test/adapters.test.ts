@@ -6,10 +6,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { CLEAN_ENV, removeCleanPath } from './helpers/clean-path.js';
+import { MARKER } from '../src/cli/launcher.js';
 
 const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
 const LAUNCHER = '.pippy/agent/pippy.mjs';
 const RECORDED = '.pippy/agent/cli-path';
+const BEGIN = `<!-- ${MARKER}: begin -->`;
+const END = `<!-- ${MARKER}: end -->`;
+const GENERATED = `<!-- ${MARKER}: generated from the same guidance as AGENTS.md -->`;
 /** Detection must not depend on which agent CLIs happen to be installed on the test machine. */
 const ENV = CLEAN_ENV;
 const roots: string[] = [];
@@ -71,6 +75,51 @@ describe('pippy adapters', () => {
     assert.match(rule, new RegExp(`node ${LAUNCHER} scan --agent`));
     assert.match(agents, new RegExp(`node ${LAUNCHER} prove`));
     assert.equal(read(join(root, RECORDED)).trim(), CLI, 'the launcher records the running CLI as its last fallback');
+  });
+
+  it('gives AGENTS.md and the Cursor rule one contract, word for word', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'contract', scripts: {} }) });
+    assert.equal(adapters(root).status, 0);
+    const agents = read(join(root, 'AGENTS.md'));
+    const rule = read(join(root, '.cursor/rules/pippy.mdc'));
+    const start = agents.indexOf(BEGIN);
+    const end = agents.indexOf(END);
+    const generated = rule.indexOf(GENERATED);
+    assert.ok(start >= 0 && end > start && generated >= 0);
+    const body = agents.slice(start + BEGIN.length, end).trim().split('\n');
+    assert.deepEqual(rule.slice(generated + GENERATED.length).trim().split('\n'), body);
+    for (const words of [
+      'Brief, Build, Clean, Prove, Ship',
+      'scan --agent',
+      'pippy.mjs prove',
+      'intent --yes',
+      'factory_advance',
+      'pippy_check',
+      'Exit `0` means pass',
+      'Silence from a hook means the edit passed',
+      'Stop when the scan is silent',
+    ]) {
+      assert.ok(body.join('\n').includes(words), `the contract is missing "${words}"`);
+    }
+  });
+
+  it('writes a CLAUDE.md import only when none exists, and removes only that import', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'claude-import', scripts: {} }) });
+    assert.equal(run(root, 'adapters', '--agent', 'claude').status, 0);
+    assert.equal(read(join(root, 'CLAUDE.md')), '@AGENTS.md\n');
+
+    const before = snapshot(root);
+    assert.match(run(root, 'adapters', '--agent', 'claude').stdout, /already wired/);
+    assert.deepEqual(snapshot(root), before);
+    assert.equal(run(root, 'adapters', '--agent', 'claude', '--remove').status, 0);
+    assert.equal(existsSync(join(root, 'CLAUDE.md')), false);
+
+    const kept = repo({ 'CLAUDE.md': '# My instructions\n' });
+    assert.equal(run(kept, 'adapters', '--agent', 'claude').status, 0);
+    assert.equal(read(join(kept, 'CLAUDE.md')), '# My instructions\n');
+    assert.match(run(kept, 'adapters', '--agent', 'claude').stdout, /existing CLAUDE\.md is left alone/);
+    assert.equal(run(kept, 'adapters', '--agent', 'claude', '--remove').status, 0);
+    assert.equal(read(join(kept, 'CLAUDE.md')), '# My instructions\n');
   });
 
   it('writes nothing on a second run', () => {
@@ -308,6 +357,7 @@ function snapshot(root: string): Record<string, string> {
     '.cursor/mcp.json',
     '.cursor/rules/pippy.mdc',
     'AGENTS.md',
+    'CLAUDE.md',
     '.git/hooks/pre-commit',
     '.git/hooks/pre-push',
   ];

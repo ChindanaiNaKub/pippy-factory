@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { AGENT_IDS, installAdapters, uninstallAdapters, type AgentId } from '../src/cli/adapters.js';
+import { AGENT_IDS, CLAUDE_IMPORT, installAdapters, uninstallAdapters } from '../src/cli/adapters.js';
 import { LAUNCHER_PATH, MARKER } from '../src/cli/launcher.js';
 
 const SENTINEL = '/FIXTURE/ABSOLUTE/CLI/main.js';
@@ -18,12 +18,15 @@ const roots: string[] = [];
  *    never an absolute CLI path, for every agent and every pre-existing config.
  * 2. Removal deletes only files and entries pippy wrote and preserves every
  *    foreign entry, for every agent and every pre-existing config.
+ * 3. An existing CLAUDE.md keeps its bytes through an install and a removal;
+ *    only the one-line import we wrote is removed.
+ * 4. The AGENTS.md block and the Cursor rule carry the same guidance text.
  *
- * Method: bounded check, 6 agents x 5 config shapes = 30 cases per rule. There
- * is no prover for this project's TypeScript, and the cases are a finite set of
- * agents and shapes, so a bounded walk of the real adapters is the first method
- * that applies. Expected facts come from the rules and from the fixture bytes,
- * never from the adapter functions being checked.
+ * Method: bounded check. There is no prover for this project's TypeScript, and
+ * the cases are finite sets of agents, config shapes and CLAUDE.md contents, so
+ * a bounded walk of the real adapters is the first method that applies.
+ * Expected facts come from the rules and from the fixture bytes, never from the
+ * adapter functions being checked.
  */
 describe('formal: adapter launcher and removal rules', () => {
   after(() => {
@@ -81,6 +84,36 @@ describe('formal: adapter launcher and removal rules', () => {
     }
   });
 
+  it('R3 an existing CLAUDE.md keeps its bytes, and only our import is removed', () => {
+    for (const shape of SHAPES) {
+      for (const content of CLAUDE_CONTENTS) {
+        for (const agent of AGENT_IDS) {
+          const root = fixture(shape, content);
+          installAdapters(root, { script: SENTINEL, agent });
+          const ours = content === undefined && agent === 'claude';
+          assert.equal(readOptional(join(root, 'CLAUDE.md')), ours ? CLAUDE_IMPORT : content, `${shape.name}/${agent}: install changed a CLAUDE.md it did not own`);
+          uninstallAdapters(root);
+          assert.equal(readOptional(join(root, 'CLAUDE.md')), ours ? undefined : content, `${shape.name}/${agent}: removal changed a CLAUDE.md it did not own`);
+        }
+      }
+    }
+  });
+
+  it('R4 the AGENTS.md block and the Cursor rule are the same guidance', () => {
+    for (const shape of SHAPES) {
+      const root = fixture(shape);
+      installAdapters(root, { script: SENTINEL, agent: 'agents' });
+      const agents = readOptional(join(root, 'AGENTS.md')) ?? '';
+      installAdapters(root, { script: SENTINEL, agent: 'cursor' });
+      const rule = readOptional(join(root, '.cursor', 'rules', 'pippy.mdc')) ?? '';
+      const start = agents.indexOf(BEGIN);
+      const end = agents.indexOf(END);
+      const generated = rule.indexOf(GENERATED);
+      assert.ok(start >= 0 && end > start && generated >= 0, `${shape.name}: both guides were written`);
+      assert.equal(rule.slice(generated + GENERATED.length).trim(), agents.slice(start + BEGIN.length, end).trim(), `${shape.name}: the two guides drifted`);
+    }
+  });
+
   it('a marker is the only reason a file or hook entry may be deleted', () => {
     const root = fixture(SHAPES[3] ?? SHAPES[0] ?? { name: 'empty', files: {}, foreign: {} });
     installAdapters(root, { script: SENTINEL, agent: 'git' });
@@ -90,6 +123,20 @@ describe('formal: adapter launcher and removal rules', () => {
     assert.equal(hook.includes(MARKER), false);
   });
 });
+
+const BEGIN = `<!-- ${MARKER}: begin -->`;
+const END = `<!-- ${MARKER}: end -->`;
+const GENERATED = `<!-- ${MARKER}: generated from the same guidance as AGENTS.md -->`;
+
+/** Empty, absent, our import, a foreign file, our import with more text, and text that is not a directive. */
+const CLAUDE_CONTENTS: readonly (string | undefined)[] = [
+  undefined,
+  '',
+  CLAUDE_IMPORT,
+  '# My instructions\n',
+  `${CLAUDE_IMPORT}\nMore instructions\n`,
+  '@AGENTS.md is not a directive on its own\n',
+];
 
 const COMMAND_FILES = new Set([
   '.mcp.json',
@@ -144,9 +191,10 @@ const SHAPES: readonly Shape[] = [
   },
 ];
 
-function fixture(shape: Shape): string {
+function fixture(shape: Shape, claude?: string): string {
   const root = mkdtempSync(join(tmpdir(), 'pippy-formal-'));
   roots.push(root);
+  if (claude !== undefined) writeFileSync(join(root, 'CLAUDE.md'), claude, 'utf8');
   for (const [path, content] of Object.entries(shape.files)) {
     const target = join(root, path);
     mkdirSync(dirname(target), { recursive: true });
@@ -155,6 +203,10 @@ function fixture(shape: Shape): string {
   const result = spawnSync('git', ['init', '-q'], { cwd: root, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   return root;
+}
+
+function readOptional(path: string): string | undefined {
+  return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
 }
 
 function walk(root: string): string[] {

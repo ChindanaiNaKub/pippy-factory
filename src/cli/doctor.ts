@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MCP_SERVER_NAME } from '../core/index.js';
 import { gitHooksDirectory } from '../shell/index.js';
-import { detectAgents, type AgentId } from './adapters.js';
+import { CLAUDE_IMPORT, detectAgents, type AgentId } from './adapters.js';
 import { LAUNCHER_PATH, MARKER } from './launcher.js';
 
 export type CheckState = 'ok' | 'missing' | 'stale';
@@ -12,6 +12,8 @@ export interface DoctorCheck {
   readonly name: string;
   readonly state: CheckState;
   readonly detail?: string;
+  /** A person, not the adapter, fixes this: no fix command is printed for it. */
+  readonly fixable?: boolean;
 }
 
 export interface DoctorAgent {
@@ -52,6 +54,7 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
         checks.push(mcpCheck(jsonServer(join(root, '.mcp.json'), ['mcpServers', 'pippy']), handshake));
         checks.push(hookCheck(jsonHook(join(root, '.claude', 'settings.json'), 'claude')));
         checks.push(guideCheck(guide));
+        checks.push(claudeImportCheck(root));
         break;
       case 'codex':
         checks.push(mcpCheck(tomlServer(join(root, '.codex', 'config.toml'))));
@@ -77,7 +80,9 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
       default:
         throw new Error(`unknown agent: ${String(id)}`);
     }
-    const fix = checks.some((check) => check.state !== 'ok') ? `pippy adapters --agent ${id}` : undefined;
+    const fix = checks.some((check) => check.state !== 'ok' && check.fixable !== false)
+      ? `pippy adapters --agent ${id}`
+      : undefined;
     agents.push({ id, checks, ...(fix === undefined ? {} : { fix }) });
   }
 
@@ -85,11 +90,11 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
   return { launcher, handshake, guide, agents, ok };
 }
 
-/** The human line: one line per agent, then the one command that fixes each. */
+/** The human line: one line per agent, then the fix command where an adapter has one. */
 export function describeDoctor(report: DoctorReport): string[] {
-  const bad = report.agents.filter((agent) => agent.fix !== undefined).length;
+  const bad = report.agents.filter((agent) => agent.checks.some((check) => check.state !== 'ok')).length;
   const head = report.handshake
-    ? `pippy doctor · guide ${report.guide} · ${report.agents.length} agents · ${bad} need a fix`
+    ? `pippy doctor · guide ${report.guide} · ${report.agents.length} agents · ${bad} need attention`
     : `pippy doctor · launcher ${report.launcher} · handshake failed · run pippy adapters`;
   const lines = [head];
   for (const agent of report.agents) {
@@ -131,6 +136,14 @@ function hookCheck(entry: Entry): DoctorCheck {
 
 function guideCheck(state: CheckState): DoctorCheck {
   return { name: 'guide', state, ...(state === 'ok' ? {} : { detail: 'AGENTS.md has no pippy block' }) };
+}
+
+/** Claude Code reads AGENTS.md through CLAUDE.md: absent gets the import, foreign is left to its owner. */
+function claudeImportCheck(root: string): DoctorCheck {
+  const text = read(join(root, 'CLAUDE.md'));
+  if (text === undefined) return { name: 'import', state: 'missing', detail: 'no CLAUDE.md import of AGENTS.md' };
+  if (text.split('\n').some((line) => line.trim() === CLAUDE_IMPORT.trim())) return { name: 'import', state: 'ok' };
+  return { name: 'import', state: 'stale', detail: 'add @AGENTS.md to your CLAUDE.md yourself', fixable: false };
 }
 
 function ownedFileCheck(path: string, name: string): DoctorCheck {

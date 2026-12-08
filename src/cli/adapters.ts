@@ -29,6 +29,12 @@ export type AgentId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'git' | 'agen
 
 export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode', 'cursor', 'git', 'agents'];
 
+/** The whole file we write for Claude Code when the project has none. */
+export const CLAUDE_IMPORT = '@AGENTS.md\n';
+
+/** A person may write that same line themselves, so ownership is kept beside it. */
+const CLAUDE_IMPORT_MARK = '.pippy/agent/claude-import';
+
 export interface AdapterOptions {
   /** The built CLI running this command, recorded for the launcher's last fallback. */
   readonly script: string;
@@ -71,6 +77,10 @@ export function uninstallAdapters(root: string, options: { readonly agent?: Agen
   // The launcher is shared: removing one agent must not break the others.
   const outcomes: AdapterOutcome[] = options.agent === undefined ? [removeRuntime(ctx)] : [];
   for (const id of selected) outcomes.push(removeAgent(ctx, id));
+  if (options.agent === undefined && !options.dryRun) {
+    const folder = join(root, '.pippy', 'agent');
+    if (existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
+  }
   return outcomes;
 }
 
@@ -164,7 +174,7 @@ function installClaude(ctx: Context): AdapterOutcome {
     addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'claude'), 60, 'claude');
   });
 
-  return { id: 'claude', files: [mcp, settings] };
+  return { id: 'claude', files: [mcp, settings, writeClaudeImport(ctx)] };
 }
 
 function removeClaude(ctx: Context): AdapterOutcome {
@@ -173,8 +183,38 @@ function removeClaude(ctx: Context): AdapterOutcome {
     files: [
       removeJsonFile(ctx, join(ctx.root, '.mcp.json'), (record) => removeServer(record, 'mcpServers')),
       removeJsonFile(ctx, join(ctx.root, '.claude', 'settings.json'), (record) => removeHooks(record, 'claude')),
+      removeClaudeImport(ctx),
     ],
   };
+}
+
+/**
+ * Claude Code reads AGENTS.md only when there is no CLAUDE.md, so a project
+ * without one needs the import. A CLAUDE.md that already exists belongs to the
+ * person who wrote it and is left byte for byte as it was.
+ */
+function writeClaudeImport(ctx: Context): FileOutcome {
+  const path = join(ctx.root, 'CLAUDE.md');
+  const existing = readText(path);
+  if (existing !== undefined) {
+    return { path: displayPath(ctx.root, path), status: 'skipped', reason: 'an existing CLAUDE.md is left alone' };
+  }
+  const outcome = writeIfChanged(ctx, path, CLAUDE_IMPORT, undefined);
+  if (outcome.status === 'written' && !ctx.options.dryRun) {
+    const mark = join(ctx.root, CLAUDE_IMPORT_MARK);
+    mkdirSync(dirname(mark), { recursive: true });
+    writeFileSync(mark, `${MARKER}: the CLAUDE.md import is ours\n`, 'utf8');
+  }
+  return outcome;
+}
+
+/** A one-line import is only ours to delete when the ownership mark is still beside it. */
+function removeClaudeImport(ctx: Context): FileOutcome {
+  const path = join(ctx.root, 'CLAUDE.md');
+  const mark = join(ctx.root, CLAUDE_IMPORT_MARK);
+  const ours = readText(path) === CLAUDE_IMPORT && readText(mark) !== undefined;
+  if (!ctx.options.dryRun) rmSync(mark, { force: true });
+  return deleteFile(ctx, path, ours);
 }
 
 function installCodex(ctx: Context): AdapterOutcome {
@@ -640,17 +680,30 @@ function readText(path: string): string | undefined {
   }
 }
 
-/** The guidance every agent reads; the Cursor rule is generated from it below. */
-function agentGuide(): string {
+/** One contract: both the AGENTS.md block and the Cursor rule are built from these lines. */
+function guideBody(): readonly string[] {
   return [
-    `<!-- ${MARKER}: begin -->`,
     '## pippy-factory',
     '',
-    'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
-    `Before finishing a change, run \`${launcherCommand('scan', '--agent')}\`, fix the first line, then run \`${launcherCommand('prove')}\`.`,
-    'Fix the first line before writing more code; silence means the change passed.',
-    `<!-- ${MARKER}: end -->`,
-  ].join('\n');
+    'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship. One `advance()` gate decides every move, from the terminal, a hook or MCP.',
+    '',
+    'For every change:',
+    `1. Read \`${launcherCommand('glance')}\` for the state, intent, hotspots and next command.`,
+    `2. Edit, run \`${launcherCommand('scan', '--agent')}\`, fix the first repair line and repeat until it prints nothing.`,
+    `3. Run \`${launcherCommand('prove')}\` and read the verdict; a failing seed replays the run.`,
+    `4. At Ship, ask a person to answer the intent check with \`${launcherCommand('intent', '--yes')}\` or \`${launcherCommand('intent', '--no')}\`. Never answer it for them.`,
+    `5. Pass the step with \`${launcherCommand('step', 'pass')}\` only when the scan is silent and the proof passes.`,
+    '',
+    'Stop when the scan is silent, the proof passes and the next command needs a person. Do not edit `.pippy/spec.json` or `.pippy/state.json` to get past a gate; a spec edit breaks its lock until a person reviews it.',
+    '',
+    'Exit `0` means pass, `2` means blocked or a broken spec lock, `1` means an error. Silence from a hook means the edit passed; repair lines or exit `2` mean fix the first line and repeat.',
+    '',
+    'With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block` and `ship_check` prompts follow this loop.',
+  ];
+}
+
+function agentGuide(): string {
+  return [`<!-- ${MARKER}: begin -->`, ...guideBody(), `<!-- ${MARKER}: end -->`].join('\n');
 }
 
 function cursorRule(): string {
@@ -661,8 +714,7 @@ function cursorRule(): string {
     '---',
     '',
     `<!-- ${MARKER}: generated from the same guidance as AGENTS.md -->`,
-    'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
-    `Before finishing a change, run \`${launcherCommand('scan', '--agent')}\`, fix the first line, then run \`${launcherCommand('prove')}\`.`,
+    ...guideBody(),
     '',
   ].join('\n');
 }

@@ -8,4 +8,5 @@ coverage/
 .pippy/trace.jsonl
 .pippy/intent.json
 .pippy/agent/cli-path
+.pippy/agent/claude-import
 .infinitary-artifacts/

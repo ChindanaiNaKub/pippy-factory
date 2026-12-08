@@ -1,0 +1,193 @@
+{
+  "schema": "pippy.spec/v1",
+  "project": "pippy-factory",
+  "steps": [
+    {
+      "id": "brief",
+      "title": "Brief",
+      "purpose": "Read the repository and lock what this project is, how it is layered and what must stay true."
+    },
+    {
+      "id": "build",
+      "title": "Build",
+      "purpose": "Guard every edit against the dependency rule, core purity and compiler escapes."
+    },
+    {
+      "id": "clean",
+      "title": "Clean",
+      "purpose": "Strip slop: duplicated helpers, hollow tests, dead exports and needless complexity."
+    },
+    {
+      "id": "prove",
+      "title": "Prove",
+      "purpose": "Run seeded simulation and every allowed state transition against the locked spec."
+    },
+    {
+      "id": "ship",
+      "title": "Ship",
+      "purpose": "Confirm an untampered spec and a readable intent check before the change leaves the factory."
+    }
+  ],
+  "transitions": [
+    {
+      "from": "active",
+      "action": "pass",
+      "to": "passed"
+    },
+    {
+      "from": "active",
+      "action": "fail",
+      "to": "blocked"
+    },
+    {
+      "from": "blocked",
+      "action": "retry",
+      "to": "active"
+    },
+    {
+      "from": "any",
+      "action": "restart",
+      "to": "reset"
+    }
+  ],
+  "invariants": [
+    {
+      "id": "INV-1",
+      "rule": "Every passed step comes before every pending or blocked step, and no step is passed unless every earlier step is passed."
+    },
+    {
+      "id": "INV-2",
+      "rule": "At most one step is active, and it is the current step."
+    },
+    {
+      "id": "INV-3",
+      "rule": "The current step is active or blocked unless every step has passed."
+    },
+    {
+      "id": "INV-4",
+      "rule": "Ship is passed only when every earlier step is passed."
+    },
+    {
+      "id": "INV-5",
+      "rule": "The revision is a whole number that never decreases."
+    },
+    {
+      "id": "INV-6",
+      "rule": "The current step is the first step that has not passed, so no gate is skipped."
+    }
+  ],
+  "context": {
+    "projectName": "pippy-factory",
+    "languages": [
+      {
+        "language": "typescript",
+        "files": 88,
+        "lines": 11648
+      }
+    ],
+    "manifests": [
+      "package.json"
+    ],
+    "commands": [
+      {
+        "id": "typecheck",
+        "command": "npm run typecheck",
+        "source": "package.json scripts"
+      },
+      {
+        "id": "build",
+        "command": "npm run build",
+        "source": "package.json scripts"
+      },
+      {
+        "id": "test",
+        "command": "npm test",
+        "source": "package.json scripts"
+      }
+    ],
+    "frameworks": [
+      "TypeScript",
+      "fast-check"
+    ],
+    "entrypoints": [
+      "dist/src/cli/main.js",
+      "dist/src/index.js",
+      "src/cli/main.ts",
+      "src/index.ts"
+    ]
+  },
+  "layers": {
+    "kind": "core-shell",
+    "layers": [
+      {
+        "id": "core",
+        "name": "Core",
+        "rank": 0,
+        "responsibility": "Pure decisions: state transitions, invariants and hashing, with no I/O, clock or randomness.",
+        "files": [
+          "src/core/advance.ts",
+          "src/core/boundaries.ts",
+          "src/core/canonical.ts",
+          "src/core/card.ts",
+          "src/core/cognitive.ts",
+          "src/core/context.ts",
+          "src/core/diff.ts",
+          "src/core/escapes.ts",
+          "src/core/findings.ts",
+          "src/core/hotspots.ts",
+          "src/core/importStatements.ts",
+          "src/core/imports.ts",
+          "src/core/index.ts",
+          "src/core/intent.ts",
+          "src/core/layers.ts",
+          "src/core/lexer.ts",
+          "src/core/mcp.ts",
+          "src/core/purity.ts",
+          "src/core/random.ts",
+          "src/core/resolve.ts",
+          "src/core/scan.ts",
+          "src/core/simShell.ts",
+          "src/core/simulate.ts",
+          "src/core/slop.ts",
+          "src/core/spec.ts",
+          "src/core/state.ts",
+          "src/core/steps.ts",
+          "src/core/tamper.ts",
+          "src/core/trace.ts",
+          "src/core/version.ts"
+        ]
+      },
+      {
+        "id": "shell",
+        "name": "Shell",
+        "rank": 1,
+        "responsibility": "Everything that touches the world: files, processes, network, persistence and the CLI.",
+        "files": [
+          "src/cli/adapters.ts",
+          "src/cli/advance.ts",
+          "src/cli/doctor.ts",
+          "src/cli/glance.ts",
+          "src/cli/hook.ts",
+          "src/cli/intent.ts",
+          "src/cli/launcher.ts",
+          "src/cli/main.ts",
+          "src/cli/mcp.ts",
+          "src/cli/project.ts",
+          "src/cli/prove.ts",
+          "src/cli/scan.ts",
+          "src/cli/watch.ts",
+          "src/index.ts",
+          "src/shell/git.ts",
+          "src/shell/index.ts",
+          "src/shell/project.ts",
+          "src/shell/scan.ts",
+          "src/shell/store.ts"
+        ]
+      }
+    ],
+    "signals": [
+      "49 source files"
+    ],
+    "dependencyRule": "Core imports nothing outside core; Shell may import core and shell."
+  }
+}

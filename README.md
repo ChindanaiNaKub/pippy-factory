@@ -53,6 +53,7 @@ pippy adapters --agent codex   # wire or refresh just one
 pippy adapters --dry-run       # print what would change, write nothing
 pippy adapters --remove        # restore hooks and drop only entries pippy wrote
 pippy doctor [--json]   # what each agent has wired, and the command that fixes it
+pippy adapters --agent claude   # add the CLAUDE.md import when Claude Code needs it
 pippy mcp               # speak MCP on stdio: six tools, three prompts, two resources
 pippy hook <agent>      # what a lifecycle hook calls; exit 2 blocks the change
 ```
@@ -68,11 +69,13 @@ pippy marker, leaving everything you wrote untouched.
 
 | Agent | What `pippy init` writes |
 | --- | --- |
-| Claude Code | `.mcp.json`, `.claude/settings.json` PostToolUse and Stop hooks |
+| Claude Code | `.mcp.json`, `.claude/settings.json` PostToolUse and Stop hooks, a one-line `CLAUDE.md` importing `AGENTS.md` when there is none |
 | Codex CLI | `.codex/config.toml` `[mcp_servers.pippy]`, `.codex/hooks.json`, `AGENTS.md` |
 | OpenCode | `opencode.json` `mcp.servers.pippy`, `.opencode/plugins/pippy-factory.ts` |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/pippy.mdc` |
 | Anything else | `AGENTS.md` rules; `.git/hooks/pre-commit` and `pre-push` when the project is a git repository |
+
+Every agent reads one contract in `AGENTS.md`: read `pippy glance`, edit, run `pippy scan --agent` until it prints nothing, run `pippy prove`, ask a person to answer the intent check before Ship, then pass the step. Exit `0` means pass, `2` means blocked, and silence from a hook means the edit passed. The Cursor rule is generated from that same text, so the two cannot drift. Claude Code reads `AGENTS.md` only when a project has no `CLAUDE.md`, so a fresh project gets a one-line `CLAUDE.md` that imports it; a `CLAUDE.md` you already wrote is left alone.
 
 Every file is merged, never replaced: an MCP server or hook you already had stays
 exactly where it was, a TOML section is only appended when it is missing, and a
@@ -84,15 +87,16 @@ writes nothing the second time.
 
 ### What to commit and what to ignore
 
-Commit the wiring so a clone arrives ready: `AGENTS.md`, `.mcp.json`,
+Commit the wiring so a clone arrives ready: `AGENTS.md`, `CLAUDE.md`, `.mcp.json`,
 `.claude/settings.json`, `.codex/config.toml`, `.cursor/`, `opencode.json`,
 `.pippy/spec.json` and `.pippy/spec.lock.json`, and the launcher
 `.pippy/agent/pippy.mjs`.
 
 Ignore what belongs to one checkout or one machine: `.pippy/state.json`,
 `.pippy/context.json`, `.pippy/trace.jsonl`, `.pippy/intent.json`, and the
-recorded `.pippy/agent/cli-path`. The launcher itself is portable, so it is not
-in that list. The `.gitignore` in this repository already carries these entries.
+recorded `.pippy/agent/cli-path` and the ownership mark
+`.pippy/agent/claude-import`. The launcher itself is portable, so it is not in
+that list. The `.gitignore` in this repository already carries these entries.
 
 Codex loads a project `.codex/` only when the repository is trusted, so mark the
 project trusted once if pippy does not appear there.
@@ -366,8 +370,10 @@ string and asserts which rule fired and on which line; `test/scan-cli.test.ts` a
 end-to-end behaviour. `test/mcp-cli.test.ts` drives a real `pippy mcp` session over
 a pipe, and `test/adapters.test.ts` checks every config merge against a file that
 already had something in it. `test/doctor.test.ts` drives the doctor against real
-wired and stale projects, and `test/formal-adapters.test.ts` walks every agent and
-config shape to hold the launcher and removal rules.
+wired and stale projects, and `test/formal-adapters.test.ts` walks every agent,
+config shape and `CLAUDE.md` content to hold the launcher, removal and shared-guide
+rules. CI checks the project the same way an agent does: it runs `pippy scan` and
+`pippy prove` against this repository's locked spec.
 
 pippy does not shell out to Quint, Dafny or Z3. Its invariants are checked by seeded
 simulation and by walking the machine's reachable states, which needs no external

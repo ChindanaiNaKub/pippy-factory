@@ -28,8 +28,8 @@ describe('pippy doctor', () => {
     const root = wired();
     const out = run(root, 'doctor');
     assert.equal(out.status, 0, out.stderr + out.stdout);
-    assert.match(out.stdout, /guide ok · 6 agents · 0 need a fix/);
-    assert.match(out.stdout, /claude · mcp ok · hooks ok · guide ok/);
+    assert.match(out.stdout, /guide ok · 6 agents · 0 need attention/);
+    assert.match(out.stdout, /claude · mcp ok · hooks ok · guide ok · import ok/);
     assert.match(out.stdout, /opencode · mcp ok · plugin ok · guide ok/);
     assert.equal(out.stdout.split('\n').filter((line) => line.startsWith('  ')).length, 6, 'one line per agent');
   });
@@ -61,7 +61,7 @@ describe('pippy doctor', () => {
     );
     const out = run(root, 'doctor');
     assert.equal(out.status, 2);
-    assert.match(out.stdout, /claude · mcp stale: the config points at a fixed CLI path · hooks ok · guide ok · run pippy adapters --agent claude/);
+    assert.match(out.stdout, /claude · mcp stale: the config points at a fixed CLI path · hooks ok · guide ok · import ok · run pippy adapters --agent claude/);
     const json = run(root, 'doctor', '--json');
     const report = JSON.parse(json.stdout) as { ok: boolean; agents: { id: string; fix?: string }[] };
     assert.equal(report.ok, false);
@@ -82,10 +82,19 @@ describe('pippy doctor', () => {
     assert.equal(run(root, 'adapters').status, 0);
     const out = run(root, 'doctor');
     assert.equal(out.status, 0, out.stderr + out.stdout);
-    assert.match(out.stdout, /guide ok · 2 agents · 0 need a fix/);
+    assert.match(out.stdout, /guide ok · 2 agents · 0 need attention/);
     assert.match(out.stdout, /git · hooks ok/);
     assert.match(out.stdout, /agents · guide ok/);
     assert.equal(out.stdout.includes('claude'), false);
+  });
+
+  it('leaves a CLAUDE.md without the import to its owner, not to the adapter', () => {
+    const root = wired();
+    writeFileSync(join(root, 'CLAUDE.md'), '# My instructions\n');
+    const out = run(root, 'doctor');
+    assert.equal(out.status, 2);
+    assert.match(out.stdout, /claude · mcp ok · hooks ok · guide ok · import stale: add @AGENTS\.md to your CLAUDE\.md yourself/);
+    assert.equal(out.stdout.includes('run pippy adapters --agent claude'), false, 'no adapter fix is promised for a file we did not write');
   });
 
   it('says what to do before anything is wired', () => {
