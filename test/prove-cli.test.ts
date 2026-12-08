@@ -48,6 +48,8 @@ describe('pippy prove end to end', () => {
       [['--steps', 'abc'], /--steps must be a whole number above zero, not 'abc'/],
       [['--seed'], /--seed needs a value/],
       [['--steps'], /--steps needs a number/],
+      [['--runs', ''], /--runs must be a whole number above zero/],
+      [['--steps', '  '], /--steps must be a whole number above zero/],
     ] as const) {
       const result = run(root, 'prove', ...args);
       assert.equal(result.status, 1, `pippy prove ${args.join(' ')} should be refused`);

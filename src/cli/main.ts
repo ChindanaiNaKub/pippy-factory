@@ -177,9 +177,9 @@ function valueOf(args: readonly string[], flag: string): string | null | undefin
   return value !== undefined && !value.startsWith('--') ? value : null;
 }
 
-/** A whole number above zero, or undefined when what was typed is not one. */
-function wholeNumber(raw: string, fallback: number): number | undefined {
-  if (raw.length === 0) return fallback;
+/** A whole number above zero, or undefined when what was typed is not one; an empty value counts as none. */
+function wholeNumber(raw: string | undefined, fallback: number): number | undefined {
+  if (raw === undefined) return fallback;
   const value = Number(raw);
   return Number.isInteger(value) && value > 0 ? value : undefined;
 }
@@ -194,9 +194,9 @@ function proveRequest(options: CliOptions): ProveOptions | { readonly error: str
   if (options.runs === null) return { error: '--runs needs a number' };
   if (options.steps === null) return { error: '--steps needs a number' };
 
-  const runs = wholeNumber(options.runs ?? '', DEFAULT_RUNS);
+  const runs = wholeNumber(options.runs, DEFAULT_RUNS);
   if (runs === undefined) return { error: `--runs must be a whole number above zero, not '${options.runs ?? ''}'` };
-  const steps = wholeNumber(options.steps ?? '', DEFAULT_STEPS);
+  const steps = wholeNumber(options.steps, DEFAULT_STEPS);
   if (steps === undefined) return { error: `--steps must be a whole number above zero, not '${options.steps ?? ''}'` };
 
   return { seed: options.seed ?? DEFAULT_SEED, runs, steps, json: options.json };
