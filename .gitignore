@@ -1,0 +1,8 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+.pippy/state.json
+.pippy/context.json
+.infinitary-artifacts/

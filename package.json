@@ -1,0 +1,63 @@
+{
+  "name": "pippy-factory",
+  "version": "0.1.0",
+  "description": "Local-first software factory with Clean Architecture / Core-Shell detection, hash-locked intent specs, and a 5-step invariant pipeline for coding agents.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "pippy": "./dist/src/cli/main.js",
+    "pippy-factory": "./dist/src/cli/main.js"
+  },
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./core": {
+      "types": "./dist/src/core/index.d.ts",
+      "default": "./dist/src/core/index.js"
+    },
+    "./shell": {
+      "types": "./dist/src/shell/index.d.ts",
+      "default": "./dist/src/shell/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "software-factory",
+    "agentic-coding",
+    "clean-architecture",
+    "invariants",
+    "deterministic-core",
+    "ai-slop",
+    "claude-code",
+    "codex",
+    "opencode",
+    "cursor",
+    "mcp"
+  ],
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run clean && tsc",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "test:formal": "npm run build && node --test dist/test/formal-*.test.js",
+    "check": "npm run typecheck && npm run build && node --test dist/test/*.test.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "fast-check": "^4.11.0",
+    "typescript": "^5.9.3"
+  }
+}
