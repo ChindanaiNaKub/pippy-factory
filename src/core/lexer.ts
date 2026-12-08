@@ -26,8 +26,12 @@ export interface LexedSource {
 
 type Mode = 'code' | 'line-comment' | 'block-comment' | 'single' | 'double' | 'template' | 'triple' | 'regex';
 
-/** Quotes and line comments end at the line break; block comments and strings that span lines stay open. */
-const LINE_END_MODES = new Set<Mode>(['line-comment', 'regex', 'single', 'double', 'template']);
+/**
+ * Quotes and line comments end at the line break. A backtick string (a template
+ * literal, or a Go raw string) spans lines, so it stays open until its closing
+ * backtick or the rest of the file would be read as code.
+ */
+const LINE_END_MODES = new Set<Mode>(['line-comment', 'regex', 'single', 'double']);
 
 /**
  * A regex literal may hold `//`, which would otherwise open a comment. It starts

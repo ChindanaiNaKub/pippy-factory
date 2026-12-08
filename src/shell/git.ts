@@ -36,8 +36,11 @@ export function readWorkingDiff(root: string, request: DiffRequest = {}): Workin
   return { text: result, untracked };
 }
 
+/** A generated file or a wide rename can exceed spawnSync's 1 MiB default and fail as a missing repository. */
+const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
+
 function run(root: string, args: readonly string[]): string | undefined {
-  const result = spawnSync('git', [...args], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync('git', [...args], { cwd: root, encoding: 'utf8', maxBuffer: MAX_GIT_OUTPUT });
   if (result.error !== undefined || result.status !== 0) return undefined;
   return result.stdout;
 }

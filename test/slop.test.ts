@@ -55,6 +55,13 @@ describe('slop sensor', () => {
     ]);
   });
 
+  it('blocks a hollow test whose body holds a blank line', () => {
+    const report = scanOf({
+      'test/order.test.ts': ["it('saves an order', () => {", '  const order = make();', '', '  save(order);', '});'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['test/hollow@test/order.test.ts:1']);
+  });
+
   it('leaves finished code quiet', () => {
     const report = scanOf({
       'src/shell/load.ts': ['export function load(id: string) {', '  try {', '    return read(id);', '  } catch (error) {', '    throw new Error(`load failed: ${String(error)}`);', '  }', '}'].join('\n'),

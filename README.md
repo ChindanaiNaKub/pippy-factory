@@ -124,7 +124,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` type-checks, builds and runs the full `node --test` suite, including the formal bounded check of the state machine, the seeded property test of the spec lock, and the seeded property test proving the dependency rule reports exactly the outward imports.
+`npm run check` type-checks, builds and runs the full `node --test` suite, including the formal bounded check of the state machine, the seeded property test of the spec lock, and the seeded property test checking that the dependency rule reports exactly the outward imports.
 
 The sensors are pure functions over file text, so a test plants a violation in a
 string and asserts which rule fired and on which line; `test/scan-cli.test.ts` runs

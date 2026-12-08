@@ -78,6 +78,19 @@ describe('cognitive load sensor', () => {
     ]);
   });
 
+  it('stops at a cyclic hierarchy instead of recursing', () => {
+    const report = scanOf({
+      'src/shell/a.ts': ['class A extends C {', '  readonly a = 1;', '}'].join('\n'),
+      'src/shell/b.ts': ['class B extends A {', '  readonly b = 2;', '}'].join('\n'),
+      'src/shell/c.ts': ['class C extends B {', '  readonly c = 3;', '}'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), [
+      'cognition/deep-inheritance@src/shell/a.ts:1',
+      'cognition/deep-inheritance@src/shell/b.ts:1',
+      'cognition/deep-inheritance@src/shell/c.ts:1',
+    ]);
+  });
+
   it('keeps two joined tests and a forwarding call that adds a decision quiet', () => {
     const report = scanOf({
       'src/shell/decide.ts': ['export function decide(a: boolean, b: boolean) {', '  if (a && b) {', '    return 1;', '  }', '  return 0;', '}'].join('\n'),

@@ -89,6 +89,17 @@ describe('pippy scan end to end', () => {
     );
   });
 
+  it('reads a diff larger than one mebibyte instead of reporting a missing repository', () => {
+    const wide = (marker: string): string =>
+      Array.from({ length: 30_000 }, (_unused, index) => `export const value${index} = '${marker}';`).join('\n');
+    const root = repo({ 'package.json': JSON.stringify({ name: 'wide', scripts: {} }), 'src/shell/wide.ts': wide('one') });
+    writeFileSync(join(root, 'src', 'shell', 'wide.ts'), wide('two'));
+
+    const result = run(root, 'scan', '--diff');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /pippy scan · clean/);
+  });
+
   it('scans pippy-factory itself clean', () => {
     const result = run(REPO_ROOT, 'scan');
     assert.equal(result.status, 0, result.stdout);

@@ -163,6 +163,8 @@ function sameList(call: { target: string; args: string[] }, params: readonly str
 }
 
 interface ClassNode {
+  /** Path and name, so two files may declare a class with the same name without colliding. */
+  readonly key: string;
   readonly name: string;
   readonly parent: string | undefined;
   readonly path: string;
@@ -170,7 +172,7 @@ interface ClassNode {
 }
 
 function checkInheritance(sources: readonly LexedSource[]): Finding[] {
-  const classes = new Map<string, ClassNode>();
+  const nodes: ClassNode[] = [];
   for (const source of sources) {
     const text = codeText(source);
     for (const match of text.matchAll(/\bclass\s+([A-Za-z_$][\w$]*)([^{]*)\{/g)) {
@@ -178,27 +180,16 @@ function checkInheritance(sources: readonly LexedSource[]): Finding[] {
       if (name === undefined) continue;
       const header = match[2] ?? '';
       const parent = /\bextends\s+([A-Za-z_$][\w$.]*)/.exec(header)?.[1]?.split('.').at(-1);
-      classes.set(name, { name, parent, path: source.path, line: lineOfOffset(text, match.index ?? 0) });
+      nodes.push({ key: `${source.path}::${name}`, name, parent, path: source.path, line: lineOfOffset(text, match.index ?? 0) });
     }
   }
 
-  const depths = new Map<string, number>();
-  const depthOf = (name: string): number => {
-    const known = depths.get(name);
-    if (known !== undefined) return known;
-    const node = classes.get(name);
-    if (node === undefined || node.parent === undefined || !classes.has(node.parent)) {
-      depths.set(name, 1);
-      return 1;
-    }
-    const parentDepth = depthOf(node.parent);
-    depths.set(name, parentDepth + 1);
-    return parentDepth + 1;
-  };
+  const byName = new Map<string, ClassNode[]>();
+  for (const node of nodes) byName.set(node.name, [...(byName.get(node.name) ?? []), node]);
 
   const findings: Finding[] = [];
-  for (const node of classes.values()) {
-    const depth = depthOf(node.name);
+  for (const node of nodes) {
+    const depth = chainDepth(node, byName);
     if (depth <= INHERITANCE_LIMIT) continue;
     findings.push(
       finding(
@@ -210,4 +201,31 @@ function checkInheritance(sources: readonly LexedSource[]): Finding[] {
     );
   }
   return findings;
+}
+
+/**
+ * Walks the chain iteratively and stops at the first class it has already seen:
+ * a cyclic or ambiguous extends graph then answers with the depth it reached
+ * instead of recursing until the scan dies.
+ */
+function chainDepth(start: ClassNode, byName: ReadonlyMap<string, ClassNode[]>): number {
+  const seen = new Set<string>([start.key]);
+  let depth = 1;
+  let current = start;
+  for (;;) {
+    const parent = parentOf(current, byName);
+    if (parent === undefined || seen.has(parent.key)) return depth;
+    seen.add(parent.key);
+    depth += 1;
+    current = parent;
+  }
+}
+
+/** A parent in the same file wins; a name declared in two other files is ambiguous and ends the chain. */
+function parentOf(node: ClassNode, byName: ReadonlyMap<string, ClassNode[]>): ClassNode | undefined {
+  if (node.parent === undefined) return undefined;
+  const candidates = (byName.get(node.parent) ?? []).filter((candidate) => candidate.key !== node.key);
+  const sameFile = candidates.find((candidate) => candidate.path === node.path);
+  if (sameFile !== undefined) return sameFile;
+  return candidates.length === 1 ? candidates[0] : undefined;
 }

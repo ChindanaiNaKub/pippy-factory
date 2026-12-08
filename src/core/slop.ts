@@ -149,7 +149,6 @@ function checkTests(source: LexedSource): Finding[] {
     if (close === -1) continue;
     const body = text.slice(open + 1, close);
     if (ASSERTION.test(body)) continue;
-    if (/^\s*[{,]?\s*$/m.test(body)) continue;
     findings.push(
       finding(
         'test/hollow',

@@ -38,6 +38,13 @@ describe('deterministic core purity sensor', () => {
     assert.deepEqual(rulesOf(report.findings), []);
   });
 
+  it('ignores a clock read written inside a multi-line template', () => {
+    const report = scanOf({
+      'src/core/message.ts': ['const message = `built', 'at Date.now()', '`;', 'export const at = Date.now();'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['purity/clock@src/core/message.ts:4']);
+  });
+
   it('blocks the clock in a Clean Architecture entity and use case', () => {
     const report = scanOf({
       'src/domain/entities/order.ts': ['export function placedAt() {', '  return new Date();', '}'].join('\n'),
