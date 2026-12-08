@@ -51,8 +51,25 @@ export type {
 export { extractImports, isCodeFile, languageOf } from './imports.js';
 export type { Language } from './imports.js';
 
-export { PROOF_RULES, RULES, countFindings, dedupeFindings, finding, ruleSeverity, sortFindings } from './findings.js';
+export { PROOF_RULES, RULES, countFindings, dedupeFindings, finding, ruleFix, ruleSeverity, sortFindings } from './findings.js';
 export type { Finding, FindingCounts, ProofRule, RuleDefinition, RuleTier, Severity } from './findings.js';
+
+export { hotspotScore, rankHotspots } from './hotspots.js';
+export type { Hotspot } from './hotspots.js';
+
+export {
+  CARD_CHUNKS,
+  CARD_WIDTH,
+  WATCH_WIDTH,
+  agentDiagnostics,
+  cardVerdict,
+  glanceCard,
+  watchStrip,
+} from './card.js';
+export type { Card, CardChunk, CardChunkId, CardInput, CardVerdict, WatchInput } from './card.js';
+
+export { buildIntent, intentPrompt, parseIntent, verifyIntent } from './intent.js';
+export type { IntentAnswer, IntentPrompt, IntentRecord, IntentVerification } from './intent.js';
 
 export { codeText, lexSource, lineOfOffset, lineOffset, matchingBracket } from './lexer.js';
 export type { LexedLine, LexedSource } from './lexer.js';

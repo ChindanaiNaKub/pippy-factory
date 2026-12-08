@@ -6,4 +6,5 @@ coverage/
 .pippy/state.json
 .pippy/context.json
 .pippy/trace.jsonl
+.pippy/intent.json
 .infinitary-artifacts/

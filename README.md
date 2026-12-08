@@ -22,7 +22,7 @@ A state can only move forward through these steps, one at a time, and only by th
 npm install
 npm run build
 node dist/src/cli/main.js init       # brief this repository
-node dist/src/cli/main.js step       # where the factory stands
+node dist/src/cli/main.js glance     # the 2-second card
 node dist/src/cli/main.js step pass  # pass the current step
 ```
 
@@ -31,7 +31,69 @@ Or link the binary and use `pippy`:
 ```bash
 npm link
 pippy init
+pippy glance
 ```
+
+Configuring an agent to call pippy is the next step of the plan, not part of this
+version: v1 runs the factory from a terminal, a git hook or any program that can
+run a command.
+
+## The 2-second glance
+
+`pippy glance` prints exactly four chunks, so the whole factory fits in one look:
+
+```
+pippy · blocked · ●─◉─○─○─○ · Build · 2 blocking · 1 warning · 12 files
+Intent ? Core stays pure, and the Shell keeps every side effect. Is that still true of this change? · pippy intent --yes
+Hotspots 1 src/core/order.ts:1 boundary/import · 2 src/core/messy.ts:40 cognition/nesting · +3 more
+Next src/core/order.ts:1 boundary/import · move the import outward or depend on an interface you own · 6 invariants · 4 transitions · spec 826b01332bb0
+```
+
+The chunks always mean the same thing:
+
+1. **State** - the traffic light, the five-step bar, the current step, the counts and the files read.
+2. **Intent** - the one plain-English sentence this project must keep true, the question to confirm it, or the answer already recorded.
+3. **Hotspots** - the top three places to look, ranked so a broken boundary or invariant comes first.
+4. **Next** - the one command that moves the change forward, with the locked invariant count and spec digest.
+
+Scripts and agents can pass `--json`; it carries the same four chunks plus every
+ranked hotspot.
+
+`pippy watch` is the same information as one line, repainted in place while an
+agent edits. It reads the whole project like the card, and `--diff` follows the
+change instead:
+
+```
+pippy watch · ◉ Build · 2 blocking · 1 warning · 12 files · 14:03:22
+```
+
+## Confirm the intent before Ship
+
+Before a change leaves the factory, a person answers one question about the rule
+that matters for the project's layer depth:
+
+```bash
+pippy intent         # read the question and any recorded answer
+pippy intent --yes   # record that the change matches the intent
+pippy intent --no    # record that it does not, which leaves Ship shut
+```
+
+The answer is bound to the spec digest and the question wording, so a re-locked
+spec asks again rather than trusting an old yes. `pippy step pass` at **Ship**
+refuses to finish while the answer is missing, stale or no.
+
+## Agents get four lines, not a wall
+
+`pippy scan --agent` prints at most four terse repair lines, worst first, and
+prints nothing at all when the change is clean:
+
+```
+src/core/order.ts:1 boundary/import · move the import outward or depend on an interface you own
+```
+
+A hook can run it on every edit and hand the lines straight back to the agent.
+Every rule states both its severity and its one-line repair in
+`src/core/findings.ts`.
 
 ## What `init` writes
 
@@ -133,7 +195,11 @@ saved state must be the state the recorded trace ends in, and passing **Prove** 
 pippy init [--force]     scan, infer and lock the project
 pippy context [--json]   what pippy knows about the project
 pippy layers [--json]    the detected layer model
+pippy glance [--diff]    the 4-chunk 2-second card; --diff reads only the change
+pippy watch [--diff]     one live strip; --once prints it once; --interval <ms> sets the pace
+pippy intent             read the plain-English intent check; --yes / --no records the answer
 pippy scan [--diff]      every sensor on the whole project, or on what changed
+  --agent                  at most four terse repair lines, and silence when clean
   --staged                 only what is staged for commit
   --base <ref>             only what this branch adds over a ref
   --json                   every finding, for an agent
@@ -152,7 +218,11 @@ pippy step pass|fail|retry|restart
 Exit codes: `0` ready, `1` error, `2` blocked or spec tampered.
 
 The scan prints at most four lines: the verdict with its counts, then the findings a
-person has to see, then where the rest are. `--json` holds them all.
+person has to see, then where the rest are. `--agent` prints one repair line per
+finding for a machine; `--json` holds them all.
+
+`pippy glance` always prints four lines and `pippy watch` one, whatever the project
+holds: the cap is what makes the card readable in two seconds.
 
 ## Architecture
 

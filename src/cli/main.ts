@@ -1,33 +1,24 @@
 #!/usr/bin/env node
-import { basename } from 'node:path';
 import {
   FACTORY_STEPS,
+  agentDiagnostics,
   buildSpec,
-  checkTamper,
-  formatTrace,
   checkInvariants,
+  countFindings,
   createSpecLock,
-  detectLayers,
+  formatTrace,
   hashSpec,
-  inferContext,
-  initialState,
+  intentPrompt,
   isComplete,
+  moveOf,
+  parseIntent,
   parseSpec,
   parseSpecLock,
-  parseState,
-  countFindings,
-  detectLayersOf,
-  mergeScopes,
-  moveOf,
-  parseDiffEdits,
-  parseUnifiedDiff,
-  scanSources,
   shortDigest,
   stepDefinition,
-  wholeFiles,
-  withinScope,
   transition,
   validateSpec,
+  verifyIntent,
   verifySpecLock,
   type FactoryAction,
   type FactorySpec,
@@ -35,7 +26,6 @@ import {
   type Finding,
   type FindingCounts,
   type LayerModel,
-  type LockVerification,
   type RepoContext,
   type SpecLock,
 } from '../core/index.js';
@@ -45,18 +35,20 @@ import {
   findProjectRoot,
   hasManifest,
   pippyPaths,
-  readSourceTexts,
-  readWorkingDiff,
   readJson,
-  readManifests,
-  scanProject,
   writeJson,
   writeLines,
   writeState,
   type PippyPaths,
-  type ScanResult,
 } from '../shell/index.js';
+import { glance } from './glance.js';
+import { intent } from './intent.js';
+import { loadProject, readFactoryState, readVerifiedSpec } from './project.js';
+import { collectFindings, type ScanRequest } from './scan.js';
+import { watch } from './watch.js';
 import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, checkRecordedTrace, prove, type ProveOptions } from './prove.js';
+
+const WATCH_INTERVAL_MS = 500;
 
 const USAGE = `pippy - local-first software factory for coding agents
 
@@ -66,6 +58,9 @@ commands:
   init [--force]        scan the project, infer context and layers, write and lock .pippy/spec.json
   context [--json]      show what pippy knows about this project
   layers [--json]       show the detected layer model
+  glance [--diff]       the 4-chunk 2-second card: state, intent, top-3 hotspots, next move
+  watch [--diff]        a live one-line strip; --diff follows the change, --once prints once
+  intent [--yes|--no]   read the plain-English intent check, or record its answer
   spec show [--json]    print the locked spec
   spec verify           check the spec against its lock (exit 2 when tampered)
   spec lock             re-lock the spec after a reviewed change
@@ -75,6 +70,7 @@ commands:
   step retry            unblock the current step
   step restart          reset to the first step
   scan [--diff]         run every sensor: boundaries, core purity, escapes, cognitive load, slop
+  scan --agent          one terse repair line per finding, for a coding agent
   scan --staged         scan only what is staged for commit
   scan --base <ref>     scan only what this branch adds over a ref
   prove [options]       simulate seeded runs and check every recorded move against the locked spec
@@ -94,17 +90,15 @@ interface CliOptions {
   readonly diff: boolean;
   readonly staged: boolean;
   readonly base: string | undefined;
+  readonly agent: boolean;
+  readonly yes: boolean;
+  readonly no: boolean;
+  readonly once: boolean;
   /** A flag's value; null when the flag was given without one, undefined when absent. */
   readonly seed: string | null | undefined;
   readonly runs: string | null | undefined;
   readonly steps: string | null | undefined;
-}
-
-interface ProjectState {
-  readonly root: string;
-  readonly scan: ScanResult;
-  readonly context: RepoContext;
-  readonly layers: LayerModel;
+  readonly interval: string | null | undefined;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -116,7 +110,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (command === 'version' || command === '--version' || command === '-v') {
-    write('pippy 0.3.0');
+    write('pippy 0.4.0');
     return 0;
   }
 
@@ -146,6 +140,12 @@ export async function main(argv: readonly string[]): Promise<number> {
       const subcommand = rest.find((argument) => !argument.startsWith('-')) ?? 'status';
       return stepCommand(root, paths, subcommand);
     }
+    case 'glance':
+      return emit(glance(root, scanRequestOf(options)), options.json);
+    case 'watch':
+      return watchCommand(root, options);
+    case 'intent':
+      return emit(intent(root, { yes: options.yes, no: options.no, json: options.json }), options.json);
     case 'scan':
       return scanCommand(root, options);
     case 'prove':
@@ -164,10 +164,19 @@ function parseOptions(args: readonly string[]): CliOptions {
     diff: args.includes('--diff'),
     staged: args.includes('--staged'),
     base: valueOf(args, '--base') ?? undefined,
+    agent: args.includes('--agent'),
+    yes: args.includes('--yes'),
+    no: args.includes('--no'),
+    once: args.includes('--once'),
     seed: valueOf(args, '--seed'),
     runs: valueOf(args, '--runs'),
     steps: valueOf(args, '--steps'),
+    interval: valueOf(args, '--interval'),
   };
+}
+
+function scanRequestOf(options: CliOptions): ScanRequest {
+  return { diff: options.diff, staged: options.staged, base: options.base };
 }
 
 function valueOf(args: readonly string[], flag: string): string | null | undefined {
@@ -213,19 +222,6 @@ function proveCommand(root: string, options: CliOptions): number {
   if (outcome.lines.length === 0 && outcome.code !== 0) for (const error of outcome.errors) writeError(error);
   if (options.json) writeJsonLine(outcome.payload);
   return outcome.code;
-}
-
-function loadProject(root: string): ProjectState {
-  const scan = scanProject(root);
-  const manifests = readManifests(root);
-  const name = projectName(root, manifests.packageJson?.name);
-  const context = inferContext(name, scan.files, manifests);
-  const layers = detectLayers(scan.files);
-  return { root, scan, context, layers };
-}
-
-function projectName(root: string, manifestName: string | undefined): string {
-  return manifestName ?? basename(root);
 }
 
 function initCommand(root: string, options: CliOptions): number {
@@ -309,23 +305,18 @@ function specCommand(specPath: string, lockPath: string, subcommand: string, opt
 }
 
 function stepCommand(root: string, paths: PippyPaths, subcommand: string): number {
-  const spec = parseSpec(readJson(paths.spec));
-  if (spec === undefined) {
-    writeError('no readable .pippy/spec.json; run pippy init');
+  const read = readVerifiedSpec(paths);
+  if ('error' in read) {
+    writeError(read.error);
+    return read.code;
+  }
+  const saved = readFactoryState(paths);
+  if ('error' in saved) {
+    writeError(saved.error);
     return 1;
   }
-  const verification: LockVerification = verifySpecLock(spec, parseSpecLock(readJson(paths.lock)));
-  if (!verification.ok) {
-    writeError(verification.reason);
-    return 2;
-  }
-
-  const saved = readJson(paths.state);
-  const state = saved === undefined ? initialState() : parseState(saved);
-  if (state === undefined) {
-    writeError('.pippy/state.json is not a legal factory state; run pippy step restart');
-    return 1;
-  }
+  const spec = read.spec;
+  const state = saved.state;
 
   if (subcommand === 'status') {
     writeStateOutput(state);
@@ -360,6 +351,17 @@ function stepCommand(root: string, paths: PippyPaths, subcommand: string): numbe
     }
   }
 
+  // Ship is the one gate a machine cannot close on its own: a person says the change matches the intent.
+  if (action === 'pass' && state.step === 'ship') {
+    const prompt = intentPrompt(spec.layers.kind);
+    const verification = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt);
+    if (!verification.confirmed) {
+      writeError(`ship needs the intent check: ${prompt.question}`);
+      writeError(`${verification.reason}; run pippy intent --yes once the change matches it`);
+      return 2;
+    }
+  }
+
   const result = transition(state, action);
   if (!result.ok) {
     writeError(result.reason);
@@ -377,50 +379,47 @@ function stepCommand(root: string, paths: PippyPaths, subcommand: string): numbe
 /**
  * The sensors, in one place, on the whole project or on the lines a change
  * touched. Exit code 2 is what a hook or a person reads: blocked means fix it now.
+ * `--agent` trades the summary for at most four terse repair lines.
  */
 function scanCommand(root: string, options: CliOptions): number {
-  const sources = readSourceTexts(root);
-  const layers = detectLayersOf(sources);
-  const report = scanSources(sources, layers);
-
-  let findings: readonly Finding[] = report.findings;
-  if (options.diff || options.staged || options.base !== undefined) {
-    const request = {
-      ...(options.staged ? { staged: true } : {}),
-      ...(options.base !== undefined ? { base: options.base } : {}),
-    };
-    const working = readWorkingDiff(root, request);
-    if (working === undefined) {
-      writeError('--diff needs a git repository with at least one commit');
-      return 1;
-    }
-    const untracked =
-      options.base === undefined && !options.staged
-        ? sources
-            .filter((source) => working.untracked.includes(source.path))
-            .map((source) => ({
-              path: source.path,
-              lines: source.content.length === 0 ? 0 : source.content.split('\n').length,
-            }))
-        : [];
-    const scope = mergeScopes(parseUnifiedDiff(working.text), wholeFiles(untracked));
-    // Tamper is about the diff itself - a changed spec, a deleted test - so it is not scope-filtered.
-    findings = [...withinScope(report.findings, scope), ...checkTamper(parseDiffEdits(working.text))];
+  const collected = collectFindings(root, scanRequestOf(options));
+  if ('error' in collected) {
+    writeError(collected.error);
+    return 1;
   }
 
+  const { findings, files, layers } = collected.facts;
   const counts = countFindings(findings);
   if (options.json) {
-    writeJsonLine({
-      verdict: counts.verdict,
-      files: sources.length,
-      blocking: counts.blocking,
-      warnings: counts.warnings,
-      findings,
-    });
+    writeJsonLine({ verdict: counts.verdict, files, blocking: counts.blocking, warnings: counts.warnings, findings });
+  } else if (options.agent) {
+    for (const line of agentDiagnostics(findings)) write(line);
   } else {
-    writeScan(counts, findings, sources.length, layers.kind);
+    writeScan(counts, findings, files, layers.kind);
   }
   return counts.blocking > 0 ? 2 : 0;
+}
+
+/** The glance card and the intent check share one way of printing, so both stay four lines or fewer. */
+function emit(outcome: { code: number; lines: readonly string[]; errors: readonly string[]; payload: unknown }, json: boolean): number {
+  if (json) writeJsonLine(outcome.payload);
+  else for (const line of outcome.lines) write(line);
+  for (const error of outcome.errors) writeError(error);
+  return outcome.code;
+}
+
+/** The live strip reads the whole project, like the card; `--diff` follows one edit instead. */
+function watchCommand(root: string, options: CliOptions): Promise<number> {
+  if (options.interval === null) {
+    writeError('--interval needs a number of milliseconds');
+    return Promise.resolve(1);
+  }
+  const intervalMs = wholeNumber(options.interval, WATCH_INTERVAL_MS);
+  if (intervalMs === undefined) {
+    writeError(`--interval must be a whole number above zero, not '${options.interval ?? ''}'`);
+    return Promise.resolve(1);
+  }
+  return watch(root, { request: scanRequestOf(options), once: options.once, intervalMs });
 }
 
 /** Four lines at most: the verdict, then the findings a person must see, then where the rest are. */

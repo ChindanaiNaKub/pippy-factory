@@ -7,7 +7,7 @@ Thank you for helping build `pippy-factory`.
 `pippy-factory` practices the **Deterministic Core, Non-Deterministic Shell** model it enforces:
 
 - **`src/core/` (Deterministic Core):** Pure state transitions, canonical hashing, spec-lock verification, context inference, adaptive layer classification, the source lexer, every sensor, and the seeded simulator with its in-memory shell and diff-tamper rules. Never import `node:fs`, `node:child_process`, `node:net`, or read `Date.now()`, `Math.random()`, `process.env`, or `fetch` inside `src/core/`. pippy scans itself, so a leak in Core fails `npm run check` through `pippy scan`.
-- **`src/shell/` (Non-Deterministic Shell):** Filesystem scanning, `.pippy/` persistence (spec, state and the recorded trace), git diff reading, and process timestamps.
+- **`src/shell/` (Non-Deterministic Shell):** Filesystem scanning, `.pippy/` persistence (spec, state, the recorded trace and the intent answer), git diff reading, and the wall clock the watch strip shows.
 - **`src/cli/` (CLI Entrypoint):** Argument parsing, exit codes (`0` ready, `1` error, `2` blocked/tampered), and stdout/stderr wiring.
 
 Inner layers never depend on outer layers: `cli -> shell -> core`.
@@ -24,8 +24,9 @@ npm run check
 ## Pull Request Expectations
 
 1. Keep `src/core/` pure and deterministic.
-2. A rule's severity lives only in `src/core/findings.ts`; a new sensor returns
-   `Finding`s and states its rule there, so "does this block?" has one answer.
+2. A rule's severity and its one-line repair live only in `src/core/findings.ts`;
+   a new sensor returns `Finding`s and states its rule there, so "does this stop
+   an agent?" and "what do I do next?" have one answer each.
 3. Sensors are pure functions over file text: they take lexed sources, never read
    the disk, and a test plants a violation as a string and asserts the rule and line.
 4. Add or update tests in `test/` for every state invariant, spec-lock rule, sensor change, or proof result.
@@ -33,4 +34,5 @@ npm run check
 6. Anything random in Core takes a seed; `simulate` must stay reproducible for a given seed, plan and spec.
 7. Every accepted step action is recorded to `.pippy/trace.jsonl`, and `pippy prove` must be able to replay it.
 8. Preserve zero runtime dependencies and local-only, zero-telemetry behavior.
-9. Keep human-facing output concise (at most 4 scannable chunks) and agent-facing errors terse and actionable.
+9. Keep human-facing output concise (at most 4 scannable chunks) and agent-facing errors terse and actionable. `src/core/card.ts` owns that cap: `glanceCard` returns exactly four chunks, `watchStrip` one line and `agentDiagnostics` at most four repair lines; a test asserts the card keeps the cap for any state and any findings.
+10. The intent check is the one gate a machine cannot close: it is recorded against the spec digest and question, and Ship refuses a missing, stale or negative answer. Keep it that way.
