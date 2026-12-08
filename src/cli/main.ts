@@ -24,7 +24,8 @@ import { PIPPY_VERSION } from '../core/version.js';
 
 import { findProjectRoot, hasManifest, pippyPaths, readJson, writeJson, type PippyPaths } from '../shell/index.js';
 import { advance, stateLines } from './advance.js';
-import { describeAdapters, installAdapters } from './adapters.js';
+import { AGENT_IDS, describeAdapters, installAdapters, uninstallAdapters, type AgentId } from './adapters.js';
+import { describeDoctor, diagnose } from './doctor.js';
 import { glance } from './glance.js';
 import { hookRoot, readHookInput, runHook } from './hook.js';
 import { intent } from './intent.js';
@@ -59,7 +60,9 @@ commands:
   scan --agent          one terse repair line per finding, for a coding agent
   scan --staged         scan only what is staged for commit
   scan --base <ref>     scan only what this branch adds over a ref
-  adapters [--no-adapters] wire the factory into every agent this project uses
+  adapters [--all|--agent <id>] [--dry-run|--remove]
+                        wire the agents installed here, or --all for every one
+  doctor [--json]       one line per agent: what is wired and the command that fixes it
   mcp                   speak the Model Context Protocol on stdio, for any coding agent
   hook [agent] [event]  the lifecycle gate an agent hook calls: exit 2 blocks the change
   prove [options]       simulate seeded runs and check every recorded move against the locked spec
@@ -84,6 +87,10 @@ interface CliOptions {
   readonly no: boolean;
   readonly once: boolean;
   readonly noAdapters: boolean;
+  readonly all: boolean;
+  readonly dryRun: boolean;
+  readonly remove: boolean;
+  readonly agentId: string | null | undefined;
   /** A flag's value; null when the flag was given without one, undefined when absent. */
   readonly seed: string | null | undefined;
   readonly runs: string | null | undefined;
@@ -142,6 +149,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return proveCommand(root, options);
     case 'adapters':
       return adaptersCommand(root, options);
+    case 'doctor':
+      return doctorCommand(root, options);
     case 'mcp':
       return serveMcp(root);
     case 'hook':
@@ -165,6 +174,10 @@ function parseOptions(args: readonly string[]): CliOptions {
     no: args.includes('--no'),
     once: args.includes('--once'),
     noAdapters: args.includes('--no-adapters'),
+    all: args.includes('--all'),
+    dryRun: args.includes('--dry-run'),
+    remove: args.includes('--remove'),
+    agentId: valueOf(args, '--agent'),
     seed: valueOf(args, '--seed'),
     runs: valueOf(args, '--runs'),
     steps: valueOf(args, '--steps'),
@@ -264,14 +277,50 @@ function initCommand(root: string, options: CliOptions): number {
   return 0;
 }
 
-/** `pippy adapters` on its own: wire an already briefed project, or refresh what is there. */
+/** `pippy adapters` on its own: wire an already briefed project, refresh one agent or remove our wiring. */
 function adaptersCommand(root: string, options: CliOptions): number {
   if (options.noAdapters) {
     writeError('--no-adapters is what skips wiring; run pippy adapters on its own to wire it');
     return 1;
   }
-  for (const line of describeAdapters(installAdapters(root, { script: pipScript() }))) write(line);
+  if (options.all && options.agentId !== undefined) {
+    writeError('use --all or --agent, not both');
+    return 1;
+  }
+  if (options.agentId === null) {
+    writeError('--agent needs an id');
+    return 1;
+  }
+  const agent = options.agentId === undefined ? undefined : parseAgent(options.agentId);
+  if (options.agentId !== undefined && agent === undefined) {
+    writeError(`unknown agent: ${options.agentId} · ${AGENT_IDS.join(', ')}`);
+    return 1;
+  }
+  if (options.remove) {
+    const outcomes = uninstallAdapters(root, { agent, dryRun: options.dryRun });
+    for (const line of describeAdapters(outcomes, options.dryRun, true)) write(line);
+    return 0;
+  }
+  const outcomes = installAdapters(root, {
+    script: pipScript(),
+    all: options.all,
+    agent,
+    dryRun: options.dryRun,
+  });
+  for (const line of describeAdapters(outcomes, options.dryRun)) write(line);
   return 0;
+}
+
+function parseAgent(value: string): AgentId | undefined {
+  return AGENT_IDS.find((id) => id === value);
+}
+
+/** The doctor reads what is wired and starts the launcher once to check the handshake. */
+function doctorCommand(root: string, options: CliOptions): number {
+  const report = diagnose(root);
+  if (options.json) writeJsonLine(report);
+  else for (const line of describeDoctor(report)) write(line);
+  return report.ok ? 0 : 2;
 }
 
 /**

@@ -1,8 +1,16 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative as relativePath, sep } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, join, relative as relativePath, sep } from 'node:path';
 import { gitHooksDirectory } from '../shell/index.js';
+import {
+  CLI_PATH_FILE,
+  LAUNCHER_PATH,
+  MARKER,
+  launcherArgs,
+  launcherCommand,
+  launcherSource,
+} from './launcher.js';
 
-export type AdapterStatus = 'written' | 'unchanged' | 'skipped';
+export type AdapterStatus = 'written' | 'removed' | 'unchanged' | 'skipped';
 
 export interface FileOutcome {
   /** A project-relative path, so the line reads the same on any computer. */
@@ -17,13 +25,25 @@ export interface AdapterOutcome {
   readonly files: readonly FileOutcome[];
 }
 
+export type AgentId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'git' | 'agents';
+
+export const AGENT_IDS: readonly AgentId[] = ['claude', 'codex', 'opencode', 'cursor', 'git', 'agents'];
+
 export interface AdapterOptions {
-  /** The built CLI every adapter calls, as an absolute path. */
+  /** The built CLI running this command, recorded for the launcher's last fallback. */
   readonly script: string;
+  /** Wire every agent instead of only the ones installed here. */
+  readonly all?: boolean;
+  /** Wire or remove just this one agent. */
+  readonly agent?: AgentId | undefined;
+  /** Report the outcomes without touching the disk. */
+  readonly dryRun?: boolean;
 }
 
-/** Our files carry this word, so a second run recognises its own work. */
-const MARKER = 'pippy-factory';
+interface Context {
+  readonly root: string;
+  readonly options: AdapterOptions;
+}
 
 /**
  * Wires the factory into the coding agents a project already uses, without
@@ -33,117 +53,252 @@ const MARKER = 'pippy-factory';
  * writes nothing the second time.
  */
 export function installAdapters(root: string, options: AdapterOptions): AdapterOutcome[] {
-  return [
-    installClaude(root, options),
-    installCodex(root, options),
-    installOpenCode(root, options),
-    installCursor(root, options),
-    installGitHooks(root, options),
-    installAgentGuide(root, options),
+  const ctx: Context = { root, options };
+  const selected = options.agent !== undefined ? [options.agent] : options.all ? AGENT_IDS : detectAgents(root);
+  const outcomes: AdapterOutcome[] = [installRuntime(ctx)];
+  for (const id of selected) outcomes.push(installAgent(ctx, id));
+  return outcomes;
+}
+
+/**
+ * Removes only what the adapters wrote: a marked git hook is restored from its
+ * `.pippy-local` neighbour, and marked entries and files go. An entry or a hook
+ * that is not ours is left byte for byte as it was.
+ */
+export function uninstallAdapters(root: string, options: { readonly agent?: AgentId | undefined; readonly dryRun?: boolean } = {}): AdapterOutcome[] {
+  const ctx: Context = { root, options: { script: '', ...options } };
+  const selected = options.agent !== undefined ? [options.agent] : AGENT_IDS;
+  // The launcher is shared: removing one agent must not break the others.
+  const outcomes: AdapterOutcome[] = options.agent === undefined ? [removeRuntime(ctx)] : [];
+  for (const id of selected) outcomes.push(removeAgent(ctx, id));
+  return outcomes;
+}
+
+/** The agents installed here: a project folder or the agent's CLI on PATH. Git hooks and the guide are always written. */
+export function detectAgents(root: string, pathEnv = process.env.PATH ?? ''): readonly AgentId[] {
+  const found: AgentId[] = [];
+  if (existsSync(join(root, '.claude')) || onPath('claude', pathEnv)) found.push('claude');
+  if (existsSync(join(root, '.codex')) || onPath('codex', pathEnv)) found.push('codex');
+  if (existsSync(join(root, 'opencode.json')) || onPath('opencode', pathEnv)) found.push('opencode');
+  if (existsSync(join(root, '.cursor')) || onPath('cursor', pathEnv)) found.push('cursor');
+  return [...found, 'git', 'agents'];
+}
+
+/** One launcher for every config, plus the machine-specific path it falls back to. */
+function installRuntime(ctx: Context): AdapterOutcome {
+  const launcher = join(ctx.root, LAUNCHER_PATH);
+  const recorded = join(ctx.root, CLI_PATH_FILE);
+  return {
+    id: 'runtime',
+    files: [
+      writeIfChanged(ctx, launcher, launcherSource(), readText(launcher)),
+      writeIfChanged(ctx, recorded, `${ctx.options.script}\n`, readText(recorded)),
+    ],
+  };
+}
+
+function removeRuntime(ctx: Context): AdapterOutcome {
+  const launcher = join(ctx.root, LAUNCHER_PATH);
+  const recorded = join(ctx.root, CLI_PATH_FILE);
+  const files = [
+    deleteMarked(ctx, launcher),
+    deleteFile(ctx, recorded, readText(recorded) !== undefined),
   ];
+  const folder = join(ctx.root, '.pippy', 'agent');
+  if (!ctx.options.dryRun && existsSync(folder) && readdirSync(folder).length === 0) rmdirSync(folder);
+  return { id: 'runtime', files };
+}
+
+function installAgent(ctx: Context, id: AgentId): AdapterOutcome {
+  switch (id) {
+    case 'claude': return installClaude(ctx);
+    case 'codex': return installCodex(ctx);
+    case 'opencode': return installOpenCode(ctx);
+    case 'cursor': return installCursor(ctx);
+    case 'git': return installGitHooks(ctx);
+    case 'agents': return installAgentGuide(ctx);
+    default: throw new Error(`unknown agent: ${String(id)}`);
+  }
+}
+
+function removeAgent(ctx: Context, id: AgentId): AdapterOutcome {
+  switch (id) {
+    case 'claude': return removeClaude(ctx);
+    case 'codex': return removeCodex(ctx);
+    case 'opencode': return removeOpenCode(ctx);
+    case 'cursor': return removeCursor(ctx);
+    case 'git': return removeGitHooks(ctx);
+    case 'agents': return removeAgentGuide(ctx);
+    default: throw new Error(`unknown agent: ${String(id)}`);
+  }
 }
 
 /** The line a person reads after init: what changed, then what was already in place. */
-export function describeAdapters(outcomes: readonly AdapterOutcome[]): string[] {
+export function describeAdapters(outcomes: readonly AdapterOutcome[], dryRun = false, removing = false): string[] {
   const files = outcomes.flatMap((outcome) => outcome.files);
-  const written = files.filter((file) => file.status === 'written');
+  const changed = files.filter((file) => file.status === 'written' || file.status === 'removed');
   const skipped = files.filter((file) => file.status === 'skipped');
-  const head =
-    written.length === 0
+  const agents = outcomes.filter((outcome) => outcome.id !== 'runtime').length;
+  const count = `${changed.length} ${changed.length === 1 ? 'file' : 'files'}`;
+  const head = dryRun
+    ? `pippy adapters · dry run · ${count} would change · ${agents} agents`
+    : changed.length === 0
       ? `pippy adapters · already wired · ${files.length} files`
-      : `pippy adapters · ${written.length} ${written.length === 1 ? 'file' : 'files'} wired · ${outcomes.length} agents`;
-  const lines = [head, `  ${written.map((file) => file.path).join(' · ') || 'nothing to write'}`];
+      : removing
+        ? `pippy adapters · ${count} removed · ${agents} agents`
+        : `pippy adapters · ${count} wired · ${agents} agents`;
+  const lines = [head, `  ${changed.map((file) => file.path).join(' · ') || 'nothing to write'}`];
   for (const file of skipped.slice(0, 2)) lines.push(`  ${file.path} · ${file.reason ?? 'left alone'}`);
   return lines;
 }
 
-function installClaude(root: string, options: AdapterOptions): AdapterOutcome {
-  const mcp = mergeJsonFile(root, join(root, '.mcp.json'), (record) => {
+function installClaude(ctx: Context): AdapterOutcome {
+  const mcp = mergeJsonFile(ctx, join(ctx.root, '.mcp.json'), (record) => {
     const servers = objectAt(record, 'mcpServers');
-    servers['pippy'] = { type: 'stdio', command: 'node', args: [options.script, 'mcp'] };
+    servers['pippy'] = { type: 'stdio', command: 'node', args: launcherArgs('mcp') };
   });
 
-  const settings = mergeJsonFile(root, join(root, '.claude', 'settings.json'), (record) => {
+  const settings = mergeJsonFile(ctx, join(ctx.root, '.claude', 'settings.json'), (record) => {
     const hooks = objectAt(record, 'hooks');
-    addHookGroup(hooks, 'PostToolUse', 'Edit|Write|MultiEdit', hookCommand(options, 'claude'), 30, options.script);
-    addHookGroup(hooks, 'Stop', undefined, hookCommand(options, 'claude'), 60, options.script);
+    addHookGroup(hooks, 'PostToolUse', 'Edit|Write|MultiEdit', launcherCommand('hook', 'claude'), 30, 'claude');
+    addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'claude'), 60, 'claude');
   });
 
   return { id: 'claude', files: [mcp, settings] };
 }
 
-function installCodex(root: string, options: AdapterOptions): AdapterOutcome {
-  const configPath = join(root, '.codex', 'config.toml');
+function removeClaude(ctx: Context): AdapterOutcome {
+  return {
+    id: 'claude',
+    files: [
+      removeJsonFile(ctx, join(ctx.root, '.mcp.json'), (record) => removeServer(record, 'mcpServers')),
+      removeJsonFile(ctx, join(ctx.root, '.claude', 'settings.json'), (record) => removeHooks(record, 'claude')),
+    ],
+  };
+}
+
+function installCodex(ctx: Context): AdapterOutcome {
+  const configPath = join(ctx.root, '.codex', 'config.toml');
   const config = readText(configPath) ?? '';
-  const hooksPath = join(root, '.codex', 'hooks.json');
+  const hooksPath = join(ctx.root, '.codex', 'hooks.json');
 
   // Codex warns when one layer holds both hooks.json and an inline [hooks] table,
   // so an existing inline table keeps the hooks and hooks.json is left untouched.
   const inlineHooks = /^\s*\[\[?hooks[.\]]/m.test(config);
   const files: FileOutcome[] = [];
   if (inlineHooks) {
-    files.push(appendTomlHooks(root, configPath, options));
-    files.push(skipped(root, hooksPath, 'config.toml already declares hooks inline'));
+    files.push(appendTomlHooks(ctx, configPath));
+    files.push(skipped(ctx.root, hooksPath, 'config.toml already declares hooks inline'));
   } else {
     files.push(
-      mergeJsonFile(root, hooksPath, (record) => {
+      mergeJsonFile(ctx, hooksPath, (record) => {
         const hooks = objectAt(record, 'hooks');
-        addHookGroup(hooks, 'PostToolUse', 'Edit|Write|apply_patch', hookCommand(options, 'codex'), 30, options.script);
-        addHookGroup(hooks, 'Stop', undefined, hookCommand(options, 'codex'), 60, options.script);
+        addHookGroup(hooks, 'PostToolUse', 'Edit|Write|apply_patch', launcherCommand('hook', 'codex'), 30, 'codex');
+        addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'codex'), 60, 'codex');
       }),
     );
   }
 
-  files.push(appendTomlServer(root, configPath, options));
+  files.push(appendTomlServer(ctx, configPath));
   return { id: 'codex', files };
 }
 
-function installOpenCode(root: string, options: AdapterOptions): AdapterOutcome {
-  const config = mergeJsonFile(root, join(root, 'opencode.json'), (record) => {
-    const mcp = objectAt(record, 'mcp');
-    const servers = objectAt(mcp, 'servers');
-    servers['pippy'] = { type: 'local', command: ['node', options.script, 'mcp'] };
-  });
-
-  return { id: 'opencode', files: [config, writePluginFile(root, options)] };
+function removeCodex(ctx: Context): AdapterOutcome {
+  const configPath = join(ctx.root, '.codex', 'config.toml');
+  return {
+    id: 'codex',
+    files: [
+      removeToml(ctx, configPath),
+      removeJsonFile(ctx, join(ctx.root, '.codex', 'hooks.json'), (record) => removeHooks(record, 'codex')),
+    ],
+  };
 }
 
-function installCursor(root: string, options: AdapterOptions): AdapterOutcome {
-  const mcp = mergeJsonFile(root, join(root, '.cursor', 'mcp.json'), (record) => {
-    const servers = objectAt(record, 'mcpServers');
-    servers['pippy'] = { command: 'node', args: [options.script, 'mcp'] };
+function installOpenCode(ctx: Context): AdapterOutcome {
+  const config = mergeJsonFile(ctx, join(ctx.root, 'opencode.json'), (record) => {
+    const mcp = objectAt(record, 'mcp');
+    const servers = objectAt(mcp, 'servers');
+    servers['pippy'] = { type: 'local', command: ['node', ...launcherArgs('mcp')] };
   });
-  const rule = writeIfAbsent(root, join(root, '.cursor', 'rules', 'pippy.mdc'), cursorRule(options.script));
+
+  return { id: 'opencode', files: [config, writePluginFile(ctx)] };
+}
+
+function removeOpenCode(ctx: Context): AdapterOutcome {
+  const plugin = join(ctx.root, '.opencode', 'plugins', 'pippy-factory.ts');
+  return {
+    id: 'opencode',
+    files: [
+      removeJsonFile(ctx, join(ctx.root, 'opencode.json'), (record) => removeServer(record, 'mcp.servers')),
+      deleteMarked(ctx, plugin),
+    ],
+  };
+}
+
+function installCursor(ctx: Context): AdapterOutcome {
+  const mcp = mergeJsonFile(ctx, join(ctx.root, '.cursor', 'mcp.json'), (record) => {
+    const servers = objectAt(record, 'mcpServers');
+    servers['pippy'] = { command: 'node', args: launcherArgs('mcp') };
+  });
+  const rule = writeIfAbsent(ctx, join(ctx.root, '.cursor', 'rules', 'pippy.mdc'), cursorRule());
   return { id: 'cursor', files: [mcp, rule] };
 }
 
-function installGitHooks(root: string, options: AdapterOptions): AdapterOutcome {
+function removeCursor(ctx: Context): AdapterOutcome {
+  const rule = join(ctx.root, '.cursor', 'rules', 'pippy.mdc');
+  return {
+    id: 'cursor',
+    files: [
+      removeJsonFile(ctx, join(ctx.root, '.cursor', 'mcp.json'), (record) => removeServer(record, 'mcpServers')),
+      deleteMarked(ctx, rule),
+    ],
+  };
+}
+
+function installGitHooks(ctx: Context): AdapterOutcome {
   // git names the folder it will actually run, which a linked worktree and a
   // configured hooks path both move; outside a repository there is no folder to write.
-  const hooks = gitHooksDirectory(root);
+  const hooks = gitHooksDirectory(ctx.root);
   if (hooks === undefined) {
     return { id: 'git', files: [{ path: '.git/hooks', status: 'skipped', reason: 'no git repository here' }] };
   }
   const files: FileOutcome[] = [];
-  for (const name of ['pre-commit', 'pre-push'] as const) files.push(installGitHook(root, hooks, name, options));
+  for (const name of ['pre-commit', 'pre-push'] as const) files.push(installGitHook(ctx, hooks, name));
   return { id: 'git', files };
 }
 
-function installAgentGuide(root: string, options: AdapterOptions): AdapterOutcome {
-  const path = join(root, 'AGENTS.md');
-  const guide = agentGuide(options.script);
+function removeGitHooks(ctx: Context): AdapterOutcome {
+  const hooks = gitHooksDirectory(ctx.root);
+  if (hooks === undefined) {
+    return { id: 'git', files: [{ path: '.git/hooks', status: 'skipped', reason: 'no git repository here' }] };
+  }
+  const files: FileOutcome[] = [];
+  for (const name of ['pre-commit', 'pre-push'] as const) files.push(removeGitHook(ctx, hooks, name));
+  return { id: 'git', files };
+}
+
+function installAgentGuide(ctx: Context): AdapterOutcome {
+  const path = join(ctx.root, 'AGENTS.md');
+  const guide = agentGuide();
   const existing = readText(path);
-  if (existing === undefined) return { id: 'agents', files: [writeIfChanged(root, path, `${guide}\n`, undefined)] };
+  if (existing === undefined) return { id: 'agents', files: [writeIfChanged(ctx, path, `${guide}\n`, undefined)] };
   if (existing.includes(guide)) return { id: 'agents', files: [{ path: 'AGENTS.md', status: 'unchanged' }] };
-  return { id: 'agents', files: [writeIfChanged(root, path, replaceBlock(existing, guide), existing)] };
+  return { id: 'agents', files: [writeIfChanged(ctx, path, replaceBlock(existing, guide), existing)] };
+}
+
+function removeAgentGuide(ctx: Context): AdapterOutcome {
+  const path = join(ctx.root, 'AGENTS.md');
+  const existing = readText(path);
+  if (existing === undefined) return { id: 'agents', files: [unchanged(ctx.root, path)] };
+  return { id: 'agents', files: [writeIfChanged(ctx, path, removeBlock(existing), existing)] };
 }
 
 /**
  * A shim in .git/hooks that runs the hook this project already had and then the
  * factory gate. The old hook keeps its bytes under `<name>.pippy-local`, so
- * removing pippy is a matter of deleting one file.
+ * removing pippy is a matter of restoring that one file.
  */
-function installGitHook(root: string, hooks: string, name: string, options: AdapterOptions): FileOutcome {
+function installGitHook(ctx: Context, hooks: string, name: string): FileOutcome {
   const shim = join(hooks, name);
   const previous = `${shim}.pippy-local`;
 
@@ -153,8 +308,8 @@ function installGitHook(root: string, hooks: string, name: string, options: Adap
     // A hook we did not write is chained by renaming it once. When that name is
     // already taken, writing our shim would delete one of the two hooks, so the
     // pair is left exactly as it is and the line says so.
-    if (existsSync(previous)) return skipped(root, shim, 'a hook that is not pippy is at this name; it and its neighbour are left alone');
-    renameSync(shim, previous);
+    if (existsSync(previous)) return skipped(ctx.root, shim, 'a hook that is not pippy is at this name; it and its neighbour are left alone');
+    if (!ctx.options.dryRun) renameSync(shim, previous);
   }
 
   const text = [
@@ -166,32 +321,48 @@ function installGitHook(root: string, hooks: string, name: string, options: Adap
     `elif [ -f "$here/${name}.pippy-local" ]; then`,
     `  sh "$here/${name}.pippy-local" "$@" || exit $?`,
     'fi',
-    `exec node ${quote(options.script)} hook git ${name}`,
+    `exec ${launcherCommand('hook', 'git', name)}`,
     '',
   ].join('\n');
 
-  const outcome = writeIfChanged(root, shim, text, current);
-  if (outcome.status === 'written') chmodSync(shim, 0o755);
+  const outcome = writeIfChanged(ctx, shim, text, current);
+  if (outcome.status === 'written' && !ctx.options.dryRun) chmodSync(shim, 0o755);
   return outcome;
 }
 
-/**
- * The plugin OpenCode discovers from .opencode/plugins on its own. It adds one
- * system line to the next model request, so the agent sees the factory state
- * without being asked and without a second version of the truth.
- */
-function writePluginFile(root: string, options: AdapterOptions): FileOutcome {
-  const path = join(root, '.opencode', 'plugins', 'pippy-factory.ts');
-  const text = [
+function removeGitHook(ctx: Context, hooks: string, name: string): FileOutcome {
+  const shim = join(hooks, name);
+  const previous = `${shim}.pippy-local`;
+  const current = readText(shim);
+  if (current === undefined || !current.includes(MARKER)) return unchanged(ctx.root, shim);
+
+  const saved = readText(previous);
+  if (saved !== undefined) {
+    const mode = statSync(previous).mode & 0o777;
+    const outcome = writeIfChanged(ctx, shim, saved, current);
+    if (outcome.status === 'written' && !ctx.options.dryRun) chmodSync(shim, mode);
+    if (!ctx.options.dryRun) rmSync(previous, { force: true });
+    return outcome;
+  }
+  return deleteFile(ctx, shim, true);
+}
+
+/** The plugin OpenCode discovers from .opencode/plugins on its own. */
+function writePluginFile(ctx: Context): FileOutcome {
+  return writeIfAbsent(ctx, join(ctx.root, '.opencode', 'plugins', 'pippy-factory.ts'), pluginSource());
+}
+
+function pluginSource(): string {
+  return [
     `// ${MARKER}: put the factory state in front of the agent on every model request.`,
     "import { execFile } from 'node:child_process'",
     "import { Plugin } from '@opencode/plugin'",
     '',
-    `const SCRIPT = ${JSON.stringify(options.script)}`,
+    `const LAUNCHER = ${JSON.stringify(LAUNCHER_PATH)}`,
     '',
     'const glance = (cwd: string) =>',
     '  new Promise<string>((resolve) => {',
-    "    execFile('node', [SCRIPT, 'glance'], { cwd }, (_error, stdout) => resolve(stdout))",
+    "    execFile('node', [LAUNCHER, 'glance'], { cwd }, (_error, stdout) => resolve(stdout))",
     '  })',
     '',
     'export default Plugin.define({',
@@ -205,33 +376,32 @@ function writePluginFile(root: string, options: AdapterOptions): FileOutcome {
     '})',
     '',
   ].join('\n');
-  return writeIfAbsent(root, path, text);
 }
 
 /**
  * `[mcp_servers.pippy]` appended only when the file has no such table. Appending
  * keeps every existing byte, which is the cheapest honest merge for TOML.
  */
-function appendTomlServer(root: string, path: string, options: AdapterOptions): FileOutcome {
+function appendTomlServer(ctx: Context, path: string): FileOutcome {
   const existing = readText(path);
-  if (existing !== undefined && /^\s*\[mcp_servers\.pippy\]\s*$/m.test(existing)) return unchanged(root, path);
+  if (existing !== undefined && /^\s*\[mcp_servers\.pippy\]\s*$/m.test(existing)) return unchanged(ctx.root, path);
   const block = [
     '',
     `# ${MARKER}: the factory as an MCP server`,
     '[mcp_servers.pippy]',
     'command = "node"',
-    `args = [${JSON.stringify(options.script)}, "mcp"]`,
+    `args = [${JSON.stringify(LAUNCHER_PATH)}, "mcp"]`,
     '',
   ].join('\n');
   const prefix = existing ?? '';
   const separator = existing !== undefined && !existing.endsWith('\n') ? '\n' : '';
-  return writeIfChanged(root, path, `${prefix}${separator}${block}`, existing);
+  return writeIfChanged(ctx, path, `${prefix}${separator}${block}`, existing);
 }
 
 /** The inline form, for a config.toml that already declares hooks and must keep doing so in one place. */
-function appendTomlHooks(root: string, path: string, options: AdapterOptions): FileOutcome {
+function appendTomlHooks(ctx: Context, path: string): FileOutcome {
   const existing = readText(path) ?? '';
-  if (existing.includes(`${MARKER}: hooks`)) return unchanged(root, path);
+  if (existing.includes(`${MARKER}: hooks`)) return unchanged(ctx.root, path);
   const group = (event: string, matcher: string | undefined): string =>
     [
       '',
@@ -241,15 +411,53 @@ function appendTomlHooks(root: string, path: string, options: AdapterOptions): F
       '',
       `[[hooks.${event}.hooks]]`,
       'type = "command"',
-      `command = ${JSON.stringify(hookCommand(options, 'codex'))}`,
+      `command = ${JSON.stringify(launcherCommand('hook', 'codex'))}`,
       'timeout = 30',
     ].join('\n');
   const separator = existing.length === 0 || existing.endsWith('\n') ? '' : '\n';
   const text = `${existing}${separator}${group('PostToolUse', 'Edit|Write|apply_patch')}\n${group('Stop', undefined)}\n`;
-  return writeIfChanged(root, path, text, existing);
+  return writeIfChanged(ctx, path, text, existing);
 }
 
-function mergeJsonFile(root: string, path: string, merge: (record: Record<string, unknown>) => void): FileOutcome {
+function removeToml(ctx: Context, path: string): FileOutcome {
+  const existing = readText(path);
+  if (existing === undefined) return unchanged(ctx.root, path);
+  const blocks = splitToml(existing);
+  const ownEvents = new Set<string>();
+  for (const block of blocks) {
+    if (/hook codex/.test(block.body) && hasOurPath(block.body)) {
+      const event = /^\s*\[\[hooks\.([^.\]]+)/.exec(block.heading ?? '');
+      if (event !== null) ownEvents.add(event[1] ?? '');
+    }
+  }
+  const kept = blocks.filter((block) => {
+    const heading = block.heading ?? '';
+    if (/^\s*\[mcp_servers\.pippy\]\s*$/.test(heading)) return false;
+    const event = /^\s*\[\[hooks\.([^.\]]+)/.exec(heading);
+    return event === null || !ownEvents.has(event[1] ?? '');
+  });
+  const text = kept
+    .flatMap((block) => block.lines)
+    .filter((line) => line !== `# ${MARKER}: hooks` && line !== `# ${MARKER}: the factory as an MCP server`)
+    .join('\n');
+  return writeIfChanged(ctx, path, text, existing);
+}
+
+function splitToml(text: string): { readonly heading: string | undefined; readonly lines: readonly string[]; readonly body: string }[] {
+  const blocks: { heading: string | undefined; lines: string[] }[] = [];
+  for (const line of text.split('\n')) {
+    if (/^\s*\[/.test(line)) blocks.push({ heading: line, lines: [line] });
+    else if (blocks.length === 0) blocks.push({ heading: undefined, lines: [line] });
+    else blocks[blocks.length - 1]?.lines.push(line);
+  }
+  return blocks.map((block) => ({ ...block, body: block.lines.join('\n') }));
+}
+
+function hasOurPath(text: string): boolean {
+  return text.includes(LAUNCHER_PATH) || text.includes(MARKER) || text.includes('cli/main.js');
+}
+
+function mergeJsonFile(ctx: Context, path: string, merge: (record: Record<string, unknown>) => void): FileOutcome {
   const existing = readText(path);
   let record: Record<string, unknown> = {};
   if (existing !== undefined) {
@@ -257,15 +465,68 @@ function mergeJsonFile(root: string, path: string, merge: (record: Record<string
     try {
       parsed = JSON.parse(existing);
     } catch {
-      return skipped(root, path, 'not JSON, so it is left alone');
+      return skipped(ctx.root, path, 'not JSON, so it is left alone');
     }
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return skipped(root, path, 'not a JSON object, so it is left alone');
+      return skipped(ctx.root, path, 'not a JSON object, so it is left alone');
     }
     record = parsed as Record<string, unknown>;
   }
   merge(record);
-  return writeIfChanged(root, path, `${JSON.stringify(record, null, 2)}\n`, existing);
+  return writeIfChanged(ctx, path, `${JSON.stringify(record, null, 2)}\n`, existing);
+}
+
+function removeJsonFile(ctx: Context, path: string, remove: (record: Record<string, unknown>) => void): FileOutcome {
+  const existing = readText(path);
+  if (existing === undefined) return unchanged(ctx.root, path);
+  let record: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(existing);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return skipped(ctx.root, path, 'not a JSON object, so it is left alone');
+    }
+    record = parsed as Record<string, unknown>;
+  } catch {
+    return skipped(ctx.root, path, 'not JSON, so it is left alone');
+  }
+  const before = JSON.stringify(record);
+  remove(record);
+  if (JSON.stringify(record) === before) return unchanged(ctx.root, path);
+  return writeIfChanged(ctx, path, `${JSON.stringify(record, null, 2)}\n`, existing);
+}
+
+/** Drops the server we own by its key; a server somebody else added keeps its entry. */
+function removeServer(record: Record<string, unknown>, path: string): void {
+  const parent = atPath(record, path.split('.'));
+  if (parent !== undefined && typeof parent['pippy'] === 'object') delete parent['pippy'];
+}
+
+/** Drops only the hook groups whose command is a pippy hook for this agent. */
+function removeHooks(record: Record<string, unknown>, agent: string): void {
+  const hooks = atPath(record, ['hooks']);
+  if (hooks === undefined) return;
+  for (const [event, groups] of Object.entries(hooks)) {
+    if (!Array.isArray(groups)) continue;
+    const kept = groups.filter((group) => !isOurHook(group, agent));
+    if (kept.length === groups.length) continue;
+    if (kept.length === 0) delete hooks[event];
+    else hooks[event] = kept;
+  }
+}
+
+function isOurHook(group: unknown, agent: string): boolean {
+  const text = JSON.stringify(group);
+  return new RegExp(`hook\\s+${agent}\\b`).test(text) && hasOurPath(text);
+}
+
+function atPath(record: Record<string, unknown>, parts: readonly string[]): Record<string, unknown> | undefined {
+  let current: Record<string, unknown> = record;
+  for (const part of parts) {
+    const value = current[part];
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    current = value as Record<string, unknown>;
+  }
+  return current;
 }
 
 function addHookGroup(
@@ -274,14 +535,25 @@ function addHookGroup(
   matcher: string | undefined,
   command: string,
   timeout: number,
-  /** The script path our own commands carry, so a group we wrote is recognised by what it runs. */
-  marker: string,
+  agent: string,
 ): void {
   const groups = hooks[event];
   const list = Array.isArray(groups) ? (groups as unknown[]) : [];
   hooks[event] = list;
-  // A group that already runs this pippy belongs to the factory, so a second run adds nothing.
-  if (list.some((group) => JSON.stringify(group).includes(marker) || /\bpippy\b/.test(JSON.stringify(group)))) return;
+  // A group that already runs this pippy hook belongs to us: upgrade its path in
+  // place so a config written by an older version moves to the launcher.
+  for (const group of list) {
+    if (!isOurHook(group, agent)) continue;
+    if (typeof group !== 'object' || group === null || Array.isArray(group)) continue;
+    const entry = group as Record<string, unknown>;
+    const inner = Array.isArray(entry['hooks']) ? entry['hooks'] : [];
+    for (const hook of inner) {
+      if (typeof hook !== 'object' || hook === null || Array.isArray(hook)) continue;
+      (hook as Record<string, unknown>)['command'] = command;
+      (hook as Record<string, unknown>)['timeout'] = timeout;
+    }
+    return;
+  }
   list.push({ ...(matcher === undefined ? {} : { matcher }), hooks: [{ type: 'command', command, timeout }] });
 }
 
@@ -294,19 +566,34 @@ function objectAt(record: Record<string, unknown>, key: string): Record<string, 
 }
 
 /** Writes only when the bytes would change, so a second run reports "unchanged". */
-function writeIfChanged(root: string, path: string, text: string, existing: string | undefined): FileOutcome {
-  const shown = displayPath(root, path);
+function writeIfChanged(ctx: Context, path: string, text: string, existing: string | undefined): FileOutcome {
+  const shown = displayPath(ctx.root, path);
   if (existing === text) return { path: shown, status: 'unchanged' };
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, text, 'utf8');
+  if (!ctx.options.dryRun) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text, 'utf8');
+  }
   return { path: shown, status: 'written' };
 }
 
 /** A file the project owns once written: a person may edit it, so it is never rewritten. */
-function writeIfAbsent(root: string, path: string, text: string): FileOutcome {
+function writeIfAbsent(ctx: Context, path: string, text: string): FileOutcome {
   const existing = readText(path);
-  if (existing !== undefined) return { path: displayPath(root, path), status: 'unchanged' };
-  return writeIfChanged(root, path, text, undefined);
+  if (existing !== undefined) return { path: displayPath(ctx.root, path), status: 'unchanged' };
+  return writeIfChanged(ctx, path, text, undefined);
+}
+
+function deleteMarked(ctx: Context, path: string): FileOutcome {
+  const existing = readText(path);
+  if (existing === undefined || !existing.includes(MARKER)) return unchanged(ctx.root, path);
+  return deleteFile(ctx, path);
+}
+
+function deleteFile(ctx: Context, path: string, present = true): FileOutcome {
+  const shown = displayPath(ctx.root, path);
+  if (!present) return { path: shown, status: 'unchanged' };
+  if (!ctx.options.dryRun) rmSync(path, { force: true });
+  return { path: shown, status: 'removed' };
 }
 
 function unchanged(root: string, path: string): FileOutcome {
@@ -326,8 +613,17 @@ function replaceBlock(existing: string, guide: string): string {
   return `${existing.slice(0, start)}${guide}${existing.slice(end + `<!-- ${MARKER}: end -->`.length)}`;
 }
 
-function hookCommand(options: AdapterOptions, agent: string): string {
-  return `node ${quote(options.script)} hook ${agent}`;
+function removeBlock(existing: string): string {
+  const start = existing.indexOf(`<!-- ${MARKER}: begin -->`);
+  const ending = `<!-- ${MARKER}: end -->`;
+  const end = existing.indexOf(ending);
+  if (start === -1 || end === -1 || end < start) return existing;
+  return `${existing.slice(0, start)}${existing.slice(end + ending.length)}`;
+}
+
+function onPath(name: string, pathEnv: string): boolean {
+  const names = process.platform === 'win32' ? [`${name}.cmd`, `${name}.exe`, name] : [name];
+  return pathEnv.split(delimiter).some((dir) => dir.length > 0 && names.some((candidate) => existsSync(join(dir, candidate))));
 }
 
 function displayPath(root: string, path: string): string {
@@ -344,32 +640,29 @@ function readText(path: string): string | undefined {
   }
 }
 
-function quote(text: string): string {
-  return text.includes(' ') ? `"${text}"` : text;
-}
-
-/** The commands name this build, because `pippy` is only on PATH when someone linked it. */
-function agentGuide(script: string): string {
+/** The guidance every agent reads; the Cursor rule is generated from it below. */
+function agentGuide(): string {
   return [
     `<!-- ${MARKER}: begin -->`,
     '## pippy-factory',
     '',
     'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
-    `Before finishing a change, run \`node ${script} scan --agent\`, fix the first line, then run \`node ${script} prove\`.`,
+    `Before finishing a change, run \`${launcherCommand('scan', '--agent')}\`, fix the first line, then run \`${launcherCommand('prove')}\`.`,
     'Fix the first line before writing more code; silence means the change passed.',
     `<!-- ${MARKER}: end -->`,
   ].join('\n');
 }
 
-function cursorRule(script: string): string {
+function cursorRule(): string {
   return [
     '---',
     'description: pippy factory gates',
     'alwaysApply: true',
     '---',
     '',
+    `<!-- ${MARKER}: generated from the same guidance as AGENTS.md -->`,
     'This project runs the pippy factory: Brief, Build, Clean, Prove, Ship.',
-    `Before finishing a change, run \`node ${script} scan --agent\`, fix the first line, then run \`node ${script} prove\`.`,
+    `Before finishing a change, run \`${launcherCommand('scan', '--agent')}\`, fix the first line, then run \`${launcherCommand('prove')}\`.`,
     '',
   ].join('\n');
 }

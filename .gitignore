@@ -7,4 +7,5 @@ coverage/
 .pippy/context.json
 .pippy/trace.jsonl
 .pippy/intent.json
+.pippy/agent/cli-path
 .infinitary-artifacts/

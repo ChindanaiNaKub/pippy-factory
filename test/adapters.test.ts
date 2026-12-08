@@ -5,20 +5,25 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
+import { CLEAN_ENV, removeCleanPath } from './helpers/clean-path.js';
 
 const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
+const LAUNCHER = '.pippy/agent/pippy.mjs';
+const RECORDED = '.pippy/agent/cli-path';
+/** Detection must not depend on which agent CLIs happen to be installed on the test machine. */
+const ENV = CLEAN_ENV;
 const roots: string[] = [];
 
 /**
- * Intent, from the approved plan (part agent-adapters, "Modifies agent hook and
- * MCP configs across .claude, .codex, .opencode, .cursor, and .git/hooks") and
- * the captain's words ("it will be used with existing coding agents"): wiring
- * pippy in never costs someone the configuration they already had, and asking
- * twice changes nothing.
+ * Intent, from the approved plan (part 1, "Portable setup and a doctor") and the
+ * captain's words ("our projects can work with agent seamlessly and give great
+ * DX"): wiring pippy in never costs someone the configuration they already had,
+ * asking twice changes nothing, and removal takes only what pippy wrote.
  */
 describe('pippy adapters', () => {
   after(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
+    removeCleanPath();
   });
 
   it('adds pippy to existing configs and keeps every entry already there', () => {
@@ -40,7 +45,7 @@ describe('pippy adapters', () => {
     const mcp = readJson(join(root, '.mcp.json'));
     assert.deepEqual(mcp['custom'], true);
     assert.equal((mcp['mcpServers'] as Record<string, unknown>)['other'] !== undefined, true);
-    assert.deepEqual((mcp['mcpServers'] as Record<string, { args: string[] }>)['pippy']?.args, [CLI, 'mcp']);
+    assert.deepEqual((mcp['mcpServers'] as Record<string, { args: string[] }>)['pippy']?.args, [LAUNCHER, 'mcp']);
 
     const settings = readJson(join(root, '.claude/settings.json'));
     assert.deepEqual(settings['permissions'], { allow: ['Bash(ls)'] });
@@ -54,7 +59,7 @@ describe('pippy adapters', () => {
     assert.equal(opencode['theme'], 'dark');
     const servers = (opencode['mcp'] as { servers: Record<string, { type: string; command: string[] }> })['servers'];
     assert.equal(servers['other']?.type, 'local');
-    assert.deepEqual(servers['pippy']?.command, ['node', CLI, 'mcp']);
+    assert.deepEqual(servers['pippy']?.command, ['node', LAUNCHER, 'mcp']);
 
     assert.deepEqual((readJson(join(root, '.cursor/mcp.json'))['mcpServers'] as Record<string, unknown>)['other'] !== undefined, true);
 
@@ -63,8 +68,9 @@ describe('pippy adapters', () => {
     assert.match(agents, /pippy-factory: begin/);
     assert.ok(existsSync(join(root, '.opencode/plugins/pippy-factory.ts')));
     const rule = read(join(root, '.cursor/rules/pippy.mdc'));
-    assert.match(rule, new RegExp(`node ${CLI} scan --agent`));
-    assert.match(agents, new RegExp(`node ${CLI} prove`));
+    assert.match(rule, new RegExp(`node ${LAUNCHER} scan --agent`));
+    assert.match(agents, new RegExp(`node ${LAUNCHER} prove`));
+    assert.equal(read(join(root, RECORDED)).trim(), CLI, 'the launcher records the running CLI as its last fallback');
   });
 
   it('writes nothing on a second run', () => {
@@ -99,6 +105,7 @@ describe('pippy adapters', () => {
     const config = read(join(root, '.codex/config.toml'));
     assert.match(config, /\[\[hooks\.PostToolUse\]\]/);
     assert.match(config, /hook codex/);
+    assert.match(config, /node \.pippy\/agent\/pippy\.mjs hook codex/);
   });
 
   it('keeps a hook that was already there and runs it before the factory gate', () => {
@@ -159,21 +166,139 @@ describe('pippy adapters', () => {
     roots.push(worktree);
     git(root, 'worktree', 'add', '-q', '-b', 'linked', worktree);
 
-    const linked = spawnSync(process.execPath, [CLI, 'adapters'], { cwd: worktree, encoding: 'utf8' });
+    const linked = spawnSync(process.execPath, [CLI, 'adapters'], { cwd: worktree, env: ENV, encoding: 'utf8' });
     assert.equal(linked.status, 0, linked.stderr);
     assert.ok(existsSync(join(root, '.git/hooks/pre-commit')), 'the common hooks folder holds the shim');
     assert.equal(existsSync(join(worktree, '.git/hooks/pre-commit')), false, 'the private gitdir holds no shim');
   });
+
+  it('wires only the agents installed here unless --all is given', () => {
+    const bare = repo({ 'package.json': JSON.stringify({ name: 'bare', scripts: {} }) });
+    const none = run(bare, 'adapters');
+    assert.equal(none.status, 0, none.stderr);
+    assert.match(none.stdout, /2 agents/, 'only git and the guide');
+    assert.equal(existsSync(join(bare, '.mcp.json')), false);
+    assert.equal(existsSync(join(bare, '.claude')), false);
+    assert.ok(existsSync(join(bare, LAUNCHER)));
+    assert.ok(existsSync(join(bare, 'AGENTS.md')));
+
+    const one = repo({ 'package.json': JSON.stringify({ name: 'one', scripts: {} }) });
+    mkdirSync(join(one, '.claude'), { recursive: true });
+    const found = run(one, 'adapters');
+    assert.equal(found.status, 0, found.stderr);
+    assert.match(found.stdout, /3 agents/, 'claude, git and the guide');
+    assert.ok(existsSync(join(one, '.mcp.json')));
+    assert.ok(existsSync(join(one, '.claude/settings.json')));
+    assert.equal(existsSync(join(one, 'opencode.json')), false);
+
+    const all = run(bare, 'adapters', '--all');
+    assert.equal(all.status, 0, all.stderr);
+    assert.match(all.stdout, /6 agents/);
+    assert.ok(existsSync(join(bare, '.mcp.json')));
+    assert.ok(existsSync(join(bare, 'opencode.json')));
+  });
+
+  it('wires just one agent with --agent and upgrades an old absolute path', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'one', scripts: {} }),
+      '.mcp.json': JSON.stringify({ mcpServers: { pippy: { type: 'stdio', command: 'node', args: [CLI, 'mcp'] } } }, null, 2),
+    });
+    const out = run(root, 'adapters', '--agent', 'claude');
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual((readJson(join(root, '.mcp.json'))['mcpServers'] as { pippy: { args: string[] } }).pippy.args, [LAUNCHER, 'mcp']);
+    assert.equal(existsSync(join(root, 'AGENTS.md')), false, 'the other agents were not wired');
+    assert.ok(existsSync(join(root, LAUNCHER)), 'the launcher is always written');
+
+    const removed = run(root, 'adapters', '--agent', 'claude', '--remove');
+    assert.equal(removed.status, 0, removed.stderr);
+    assert.equal((readJson(join(root, '.mcp.json'))['mcpServers'] as Record<string, unknown>)['pippy'], undefined);
+    assert.ok(existsSync(join(root, LAUNCHER)), 'one agent leaving does not break another');
+  });
+
+  it('removes nothing on a removal dry run', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'remove-dry', scripts: {} }) });
+    assert.equal(adapters(root).status, 0);
+    const before = snapshot(root);
+    const out = run(root, 'adapters', '--remove', '--dry-run');
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /dry run/);
+    assert.deepEqual(snapshot(root), before);
+  });
+
+  it('prints dry-run outcomes without touching the disk', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'dry', scripts: {} }) });
+    const out = run(root, 'adapters', '--all', '--dry-run');
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /dry run/);
+    assert.match(out.stdout, /would change/);
+    assert.equal(existsSync(join(root, LAUNCHER)), false);
+    assert.equal(existsSync(join(root, 'AGENTS.md')), false);
+    assert.equal(existsSync(join(root, '.mcp.json')), false);
+  });
+
+  it('removes only its own entries and restores a hook that was there', () => {
+    const root = repo({ '.mcp.json': JSON.stringify({ mcpServers: { other: { command: 'other' } }, custom: true }, null, 2) });
+    mkdirSync(join(root, '.git/hooks'), { recursive: true });
+    writeFileSync(join(root, '.git/hooks/pre-commit'), '#!/bin/sh\ntouch foreign-hook-ran\n');
+    chmodSync(join(root, '.git/hooks/pre-commit'), 0o755);
+    assert.equal(adapters(root).status, 0);
+
+    const out = run(root, 'adapters', '--remove');
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, /removed/);
+
+    const mcp = readJson(join(root, '.mcp.json'));
+    assert.deepEqual(mcp['custom'], true, 'a foreign key survives');
+    assert.ok((mcp['mcpServers'] as Record<string, unknown>)['other'] !== undefined);
+    assert.equal((mcp['mcpServers'] as Record<string, unknown>)['pippy'], undefined);
+    assert.equal(existsSync(join(root, LAUNCHER)), false);
+    assert.equal(existsSync(join(root, RECORDED)), false);
+    assert.equal(existsSync(join(root, '.opencode/plugins/pippy-factory.ts')), false);
+    assert.equal(existsSync(join(root, '.cursor/rules/pippy.mdc')), false);
+
+    const hook = read(join(root, '.git/hooks/pre-commit'));
+    assert.match(hook, /touch foreign-hook-ran/, 'the original hook is back');
+    assert.equal(existsSync(join(root, '.git/hooks/pre-commit.pippy-local')), false);
+    const executed = spawnSync('sh', [join(root, '.git/hooks/pre-commit')], { cwd: root, encoding: 'utf8' });
+    assert.equal(executed.status, 0, executed.stderr);
+    assert.ok(existsSync(join(root, 'foreign-hook-ran')), 'and still runs');
+
+    const second = run(root, 'adapters', '--remove');
+    assert.match(second.stdout, /already wired/, 'removal is idempotent');
+  });
+
+  it('the launcher finds the recorded CLI and forwards args', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'launch', scripts: {} }) });
+    assert.equal(adapters(root).status, 0);
+    const result = spawnSync(process.execPath, [join(root, LAUNCHER), 'version'], { cwd: root, env: ENV, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^pippy \d+/);
+  });
+
+  it('the launcher reports a missing CLI instead of guessing', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'missing', scripts: {} }) });
+    assert.equal(adapters(root).status, 0);
+    rmSync(join(root, RECORDED), { force: true });
+    const result = spawnSync(process.execPath, [join(root, LAUNCHER), 'version'], { cwd: root, env: ENV, encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /no pippy CLI found/);
+  });
 });
 
-function adapters(root: string): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, [CLI, 'adapters'], { cwd: root, encoding: 'utf8' });
+function run(root: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: root, env: ENV, encoding: 'utf8' });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function adapters(root: string, ...flags: string[]): { status: number | null; stdout: string; stderr: string } {
+  return run(root, 'adapters', '--all', ...flags);
 }
 
 /** Every file the adapters own, so a second run can be compared byte for byte. */
 function snapshot(root: string): Record<string, string> {
   const paths = [
+    LAUNCHER,
+    RECORDED,
     '.mcp.json',
     '.claude/settings.json',
     '.codex/config.toml',

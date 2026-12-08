@@ -35,7 +35,11 @@ pippy glance
 ```
 
 `pippy init` also wires the factory into the agents this project uses, and
-`pippy adapters` re-runs that wiring alone.
+`pippy adapters` re-runs that wiring alone. It writes a small launcher at
+`.pippy/agent/pippy.mjs`; every config calls that one relative command, so a
+moved checkout, a reinstall or a teammate's clone keeps working. The launcher
+finds the CLI in your project's installed `pippy-factory`, then `pippy` on PATH,
+then a machine-specific path recorded in the gitignored `.pippy/agent/cli-path`.
 
 ## Use it from the agent you already have
 
@@ -43,10 +47,24 @@ There is one engine and four thin ways in: MCP, lifecycle hooks, git and the
 terminal. Nothing about your agent changes; pippy only adds a gate it can call.
 
 ```bash
-pippy adapters          # wire every agent below, changing nothing that was there
+pippy adapters          # wire the agents installed here, changing nothing that was there
+pippy adapters --all    # wire all four anyway, for a new machine or a fresh clone
+pippy adapters --agent codex   # wire or refresh just one
+pippy adapters --dry-run       # print what would change, write nothing
+pippy adapters --remove        # restore hooks and drop only entries pippy wrote
+pippy doctor [--json]   # what each agent has wired, and the command that fixes it
 pippy mcp               # speak MCP on stdio: six tools, three prompts, two resources
 pippy hook <agent>      # what a lifecycle hook calls; exit 2 blocks the change
 ```
+
+An agent counts as installed when its project folder is here (`.claude/`,
+`.codex/`, `.cursor/`, or `opencode.json`) or its CLI is on PATH. `AGENTS.md`
+and the git hooks are always written. `pippy doctor` starts `pippy mcp` once and
+checks the handshake rather than trusting a config file, so it can tell a config
+that points at an old absolute path from one that works. It exits `2` when an
+agent needs a fix. `pippy adapters --remove` restores a hook from its
+`<name>.pippy-local` neighbour and deletes only files and entries carrying the
+pippy marker, leaving everything you wrote untouched.
 
 | Agent | What `pippy init` writes |
 | --- | --- |
@@ -63,6 +81,18 @@ first. When `<name>.pippy-local` is already taken, the pair is left alone and th
 line says so, because writing the shim would delete one of them. Hooks land in the
 folder git names, so a linked worktree still runs them. Running the adapters twice
 writes nothing the second time.
+
+### What to commit and what to ignore
+
+Commit the wiring so a clone arrives ready: `AGENTS.md`, `.mcp.json`,
+`.claude/settings.json`, `.codex/config.toml`, `.cursor/`, `opencode.json`,
+`.pippy/spec.json` and `.pippy/spec.lock.json`, and the launcher
+`.pippy/agent/pippy.mjs`.
+
+Ignore what belongs to one checkout or one machine: `.pippy/state.json`,
+`.pippy/context.json`, `.pippy/trace.jsonl`, `.pippy/intent.json`, and the
+recorded `.pippy/agent/cli-path`. The launcher itself is portable, so it is not
+in that list. The `.gitignore` in this repository already carries these entries.
 
 Codex loads a project `.codex/` only when the repository is trusted, so mark the
 project trusted once if pippy does not appear there.
@@ -286,7 +316,11 @@ pippy scan [--diff]      every sensor on the whole project, or on what changed
 pippy spec show          print the locked spec
 pippy spec verify        check the spec against its lock
 pippy spec lock          re-lock after a reviewed change
-pippy adapters           wire the agents this project uses, without replacing their config
+pippy adapters [--all]  wire the agents installed here, or all of them with --all
+  --agent <id>             wire or remove just one agent
+  --dry-run                print outcomes without writing
+  --remove                 restore hooks and drop only pippy's own entries
+pippy doctor [--json]    one line per agent with the command that fixes it; exit 2 if a fix is needed
 pippy mcp                the Model Context Protocol server on stdio
 pippy hook [agent] [event]  the gate an agent hook calls; exit 2 blocks
 pippy prove [options]    simulate, check every transition and the recorded trace
@@ -331,7 +365,9 @@ string and asserts which rule fired and on which line; `test/scan-cli.test.ts` a
 `test/prove-cli.test.ts` run the built CLI against throwaway git repositories for the
 end-to-end behaviour. `test/mcp-cli.test.ts` drives a real `pippy mcp` session over
 a pipe, and `test/adapters.test.ts` checks every config merge against a file that
-already had something in it.
+already had something in it. `test/doctor.test.ts` drives the doctor against real
+wired and stale projects, and `test/formal-adapters.test.ts` walks every agent and
+config shape to hold the launcher and removal rules.
 
 pippy does not shell out to Quint, Dafny or Z3. Its invariants are checked by seeded
 simulation and by walking the machine's reachable states, which needs no external

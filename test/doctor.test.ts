@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, describe, it } from 'node:test';
+import { CLEAN_ENV, removeCleanPath } from './helpers/clean-path.js';
+
+const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
+const LAUNCHER = '.pippy/agent/pippy.mjs';
+const RECORDED = '.pippy/agent/cli-path';
+const ENV = CLEAN_ENV;
+const roots: string[] = [];
+
+/**
+ * Intent, from the approved plan (part 1, "pippy doctor"): a doctor line says
+ * what each agent has wired and the command that fixes it, and it checks the
+ * handshake instead of trusting a config that merely looks right.
+ */
+describe('pippy doctor', () => {
+  after(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+    removeCleanPath();
+  });
+
+  it('reports a fully wired project as ready', () => {
+    const root = wired();
+    const out = run(root, 'doctor');
+    assert.equal(out.status, 0, out.stderr + out.stdout);
+    assert.match(out.stdout, /guide ok · 6 agents · 0 need a fix/);
+    assert.match(out.stdout, /claude · mcp ok · hooks ok · guide ok/);
+    assert.match(out.stdout, /opencode · mcp ok · plugin ok · guide ok/);
+    assert.equal(out.stdout.split('\n').filter((line) => line.startsWith('  ')).length, 6, 'one line per agent');
+  });
+
+  it('carries the same facts in --json', () => {
+    const root = wired();
+    const out = run(root, 'doctor', '--json');
+    assert.equal(out.status, 0, out.stderr);
+    const report = JSON.parse(out.stdout) as {
+      launcher: string;
+      handshake: boolean;
+      guide: string;
+      ok: boolean;
+      agents: { id: string; checks: { name: string; state: string }[] }[];
+    };
+    assert.equal(report.launcher, 'ok');
+    assert.equal(report.handshake, true, 'a real initialize answer came back');
+    assert.equal(report.guide, 'ok');
+    assert.equal(report.ok, true);
+    assert.deepEqual(report.agents.map((agent) => agent.id), ['claude', 'codex', 'opencode', 'cursor', 'git', 'agents']);
+    assert.ok(report.agents.every((agent) => agent.checks.every((check) => check.state === 'ok')));
+  });
+
+  it('names the fix for a config that points at an old absolute path', () => {
+    const root = wired();
+    writeFileSync(
+      join(root, '.mcp.json'),
+      JSON.stringify({ mcpServers: { pippy: { command: 'node', args: ['/old/checkout/dist/src/cli/main.js', 'mcp'] } } }, null, 2),
+    );
+    const out = run(root, 'doctor');
+    assert.equal(out.status, 2);
+    assert.match(out.stdout, /claude · mcp stale: the config points at a fixed CLI path · hooks ok · guide ok · run pippy adapters --agent claude/);
+    const json = run(root, 'doctor', '--json');
+    const report = JSON.parse(json.stdout) as { ok: boolean; agents: { id: string; fix?: string }[] };
+    assert.equal(report.ok, false);
+    assert.equal(report.agents.find((agent) => agent.id === 'claude')?.fix, 'pippy adapters --agent claude');
+  });
+
+  it('checks the handshake instead of trusting a file that looks right', () => {
+    const root = wired();
+    writeFileSync(join(root, RECORDED), `${join(root, 'gone', 'main.js')}\n`);
+    const out = run(root, 'doctor');
+    assert.equal(out.status, 2);
+    assert.match(out.stdout, /handshake failed · run pippy adapters/);
+    assert.match(out.stdout, /mcp stale: the launcher could not start pippy mcp/);
+  });
+
+  it('reports only the agents installed here', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'bare', scripts: {} }) });
+    assert.equal(run(root, 'adapters').status, 0);
+    const out = run(root, 'doctor');
+    assert.equal(out.status, 0, out.stderr + out.stdout);
+    assert.match(out.stdout, /guide ok · 2 agents · 0 need a fix/);
+    assert.match(out.stdout, /git · hooks ok/);
+    assert.match(out.stdout, /agents · guide ok/);
+    assert.equal(out.stdout.includes('claude'), false);
+  });
+
+  it('says what to do before anything is wired', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'fresh', scripts: {} }) });
+    const out = run(root, 'doctor');
+    assert.equal(out.status, 2);
+    assert.match(out.stdout, /launcher missing · handshake failed · run pippy adapters/);
+    assert.match(out.stdout, /guide missing/);
+    assert.equal(existsSync(join(root, LAUNCHER)), false, 'the doctor only reads');
+  });
+});
+
+function run(root: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd: root, env: ENV, encoding: 'utf8' });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function wired(): string {
+  const root = repo({ 'package.json': JSON.stringify({ name: 'wired', scripts: {} }) });
+  for (const dir of ['.claude', '.codex', '.cursor', 'opencode.json']) {
+    const path = join(root, dir);
+    if (dir.endsWith('.json')) writeFileSync(path, '{}\n');
+    else mkdirSync(path, { recursive: true });
+  }
+  const out = run(root, 'adapters');
+  if (out.status !== 0) throw new Error(`adapters failed: ${out.stderr}`);
+  return root;
+}
+
+function repo(files: Readonly<Record<string, string>>): string {
+  const root = mkdtempSync(join(tmpdir(), 'pippy-doctor-'));
+  roots.push(root);
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  git(root, 'init', '-q');
+  return root;
+}
+
+function git(cwd: string, ...args: string[]): void {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+}
