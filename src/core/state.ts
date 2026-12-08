@@ -106,6 +106,19 @@ export function isComplete(state: FactoryState): boolean {
   return FACTORY_STEPS.every((step) => state.statuses[step] === 'passed');
 }
 
+export function statesEqual(left: FactoryState, right: FactoryState): boolean {
+  if (left.step !== right.step || left.revision !== right.revision) return false;
+  return FACTORY_STEPS.every((step) => left.statuses[step] === right.statuses[step]);
+}
+
+/**
+ * The bytes the shell writes for a state. The simulated shell writes through this
+ * too, so a simulation reads exactly the file a real run would have written.
+ */
+export function serializeState(state: FactoryState): string {
+  return `${JSON.stringify(state, null, 2)}\n`;
+}
+
 export type TransitionResult =
   | { readonly ok: true; readonly state: FactoryState }
   | { readonly ok: false; readonly reason: string };

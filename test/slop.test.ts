@@ -100,6 +100,16 @@ describe('slop sensor', () => {
     assert.deepEqual(rulesOf(report.findings), ['test/hollow@test/order.test.ts:1']);
   });
 
+  it('does not read a regex test call as a test declaration', () => {
+    const source = [
+      "import { it } from 'node:test';",
+      "it('names the reason', () => {",
+      "  assert.ok(/cannot lower revision/.test(reason));",
+      '});',
+    ].join('\n');
+    assert.deepEqual(rulesOf(scanOf({ 'test/reason.test.ts': source }).findings), []);
+  });
+
   it('leaves finished code quiet', () => {
     const report = scanOf({
       'src/shell/load.ts': ['export function load(id: string) {', '  try {', '    return read(id);', '  } catch (error) {', '    throw new Error(`load failed: ${String(error)}`);', '  }', '}'].join('\n'),

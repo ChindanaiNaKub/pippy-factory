@@ -3,6 +3,8 @@ import { basename } from 'node:path';
 import {
   FACTORY_STEPS,
   buildSpec,
+  checkTamper,
+  formatTrace,
   checkInvariants,
   createSpecLock,
   detectLayers,
@@ -16,6 +18,8 @@ import {
   countFindings,
   detectLayersOf,
   mergeScopes,
+  moveOf,
+  parseDiffEdits,
   parseUnifiedDiff,
   scanSources,
   shortDigest,
@@ -35,7 +39,9 @@ import {
   type RepoContext,
   type SpecLock,
 } from '../core/index.js';
+
 import {
+  appendLine,
   findProjectRoot,
   hasManifest,
   pippyPaths,
@@ -45,8 +51,12 @@ import {
   readManifests,
   scanProject,
   writeJson,
+  writeLines,
+  writeState,
+  type PippyPaths,
   type ScanResult,
 } from '../shell/index.js';
+import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, checkRecordedTrace, prove, type ProveOptions } from './prove.js';
 
 const USAGE = `pippy - local-first software factory for coding agents
 
@@ -67,6 +77,10 @@ commands:
   scan [--diff]         run every sensor: boundaries, core purity, escapes, cognitive load, slop
   scan --staged         scan only what is staged for commit
   scan --base <ref>     scan only what this branch adds over a ref
+  prove [options]       simulate seeded runs and check every recorded move against the locked spec
+  --seed <seed>           the seed to run (default ${DEFAULT_SEED}); a failing seed replays exactly
+  --runs <n>              how many seeds to try (default ${DEFAULT_RUNS})
+  --steps <n>             how many actions in one run (default ${DEFAULT_STEPS})
   version               print the version
   help                  print this text
 
@@ -80,6 +94,9 @@ interface CliOptions {
   readonly diff: boolean;
   readonly staged: boolean;
   readonly base: string | undefined;
+  readonly seed: string | undefined;
+  readonly runs: string | undefined;
+  readonly steps: string | undefined;
 }
 
 interface ProjectState {
@@ -98,7 +115,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
   if (command === 'version' || command === '--version' || command === '-v') {
-    write('pippy 0.2.0');
+    write('pippy 0.3.0');
     return 0;
   }
 
@@ -126,10 +143,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     case 'step': {
       const subcommand = rest.find((argument) => !argument.startsWith('-')) ?? 'status';
-      return stepCommand(paths.spec, paths.lock, paths.state, subcommand);
+      return stepCommand(root, paths, subcommand);
     }
     case 'scan':
       return scanCommand(root, options);
+    case 'prove':
+      return proveCommand(root, options);
     default:
       writeError(`unknown command: ${command}`);
       write(USAGE);
@@ -138,15 +157,47 @@ export async function main(argv: readonly string[]): Promise<number> {
 }
 
 function parseOptions(args: readonly string[]): CliOptions {
-  const baseIndex = args.indexOf('--base');
-  const base = baseIndex === -1 ? undefined : args[baseIndex + 1];
   return {
     force: args.includes('--force'),
     json: args.includes('--json'),
     diff: args.includes('--diff'),
     staged: args.includes('--staged'),
-    base: base !== undefined && !base.startsWith('-') ? base : undefined,
+    base: valueOf(args, '--base'),
+    seed: valueOf(args, '--seed'),
+    runs: valueOf(args, '--runs'),
+    steps: valueOf(args, '--steps'),
   };
+}
+
+function valueOf(args: readonly string[], flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  if (index === -1) return undefined;
+  const value = args[index + 1];
+  return value !== undefined && !value.startsWith('--') ? value : undefined;
+}
+
+/** A number a person typed; anything else keeps the default so a typo never decides a gate. */
+function positiveInt(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+function proveRequest(options: CliOptions): ProveOptions {
+  return {
+    seed: options.seed ?? DEFAULT_SEED,
+    runs: positiveInt(options.runs, DEFAULT_RUNS),
+    steps: positiveInt(options.steps, DEFAULT_STEPS),
+    json: options.json,
+  };
+}
+
+function proveCommand(root: string, options: CliOptions): number {
+  const outcome = prove(root, proveRequest(options));
+  if (outcome.lines.length > 0) for (const line of outcome.lines) write(line);
+  if (outcome.lines.length === 0 && outcome.code !== 0) for (const error of outcome.errors) writeError(error);
+  if (options.json) writeJsonLine(outcome.payload);
+  return outcome.code;
 }
 
 function loadProject(root: string): ProjectState {
@@ -242,19 +293,19 @@ function specCommand(specPath: string, lockPath: string, subcommand: string, opt
   return 1;
 }
 
-function stepCommand(specPath: string, lockPath: string, statePath: string, subcommand: string): number {
-  const spec = parseSpec(readJson(specPath));
+function stepCommand(root: string, paths: PippyPaths, subcommand: string): number {
+  const spec = parseSpec(readJson(paths.spec));
   if (spec === undefined) {
     writeError('no readable .pippy/spec.json; run pippy init');
     return 1;
   }
-  const verification: LockVerification = verifySpecLock(spec, parseSpecLock(readJson(lockPath)));
+  const verification: LockVerification = verifySpecLock(spec, parseSpecLock(readJson(paths.lock)));
   if (!verification.ok) {
     writeError(verification.reason);
     return 2;
   }
 
-  const saved = readJson(statePath);
+  const saved = readJson(paths.state);
   const state = saved === undefined ? initialState() : parseState(saved);
   if (state === undefined) {
     writeError('.pippy/state.json is not a legal factory state; run pippy step restart');
@@ -262,7 +313,7 @@ function stepCommand(specPath: string, lockPath: string, statePath: string, subc
   }
 
   if (subcommand === 'status') {
-    writeState(state);
+    writeStateOutput(state);
     return 0;
   }
 
@@ -272,13 +323,39 @@ function stepCommand(specPath: string, lockPath: string, statePath: string, subc
     return 1;
   }
 
-  const result = transition(state, subcommand as FactoryAction);
+  const action = subcommand as FactoryAction;
+  // The saved state has to be where the recorded moves end, or a hand-edited file could skip a gate.
+  // A restart is the way out of a broken trace, so it is never the action that check blocks.
+  if (action !== 'restart') {
+    const recorded = checkRecordedTrace(root, spec);
+    if (recorded.length > 0) {
+      writeError('the recorded trace does not reach the saved state, so the step stays put:');
+      for (const violation of recorded.slice(0, 2)) writeError(`  ${violation.rule} · ${violation.reason}`);
+      writeError('run pippy step restart to begin again, or pippy prove to see the whole proof');
+      return 2;
+    }
+  }
+
+  if (action === 'pass' && (state.step === 'prove' || state.step === 'ship')) {
+    const outcome = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
+    if (outcome.code !== 0) {
+      writeError(`prove did not pass, so the step stays at ${stepDefinition(state.step).title}:`);
+      for (const error of outcome.errors.slice(0, 2)) writeError(`  ${error}`);
+      return 2;
+    }
+  }
+
+  const result = transition(state, action);
   if (!result.ok) {
     writeError(result.reason);
     return 1;
   }
-  writeJson(statePath, result.state);
-  writeState(result.state);
+  writeState(paths.state, result.state);
+  const line = formatTrace([moveOf(state, action, result.state)]);
+  // A restart begins a new history, so a trace left behind by the old one does not carry over.
+  if (action === 'restart') writeLines(paths.trace, [line]);
+  else appendLine(paths.trace, line);
+  writeStateOutput(result.state);
   return 0;
 }
 
@@ -312,7 +389,8 @@ function scanCommand(root: string, options: CliOptions): number {
             }))
         : [];
     const scope = mergeScopes(parseUnifiedDiff(working.text), wholeFiles(untracked));
-    findings = withinScope(report.findings, scope);
+    // Tamper is about the diff itself - a changed spec, a deleted test - so it is not scope-filtered.
+    findings = [...withinScope(report.findings, scope), ...checkTamper(parseDiffEdits(working.text))];
   }
 
   const counts = countFindings(findings);
@@ -341,7 +419,7 @@ function writeScan(counts: FindingCounts, findings: readonly Finding[], files: n
   if (findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
 }
 
-function writeState(state: FactoryState): void {
+function writeStateOutput(state: FactoryState): void {
   const complete = isComplete(state);
   const current = stepDefinition(state.step);
   const bar = FACTORY_STEPS.map((step) => {

@@ -143,7 +143,8 @@ function checkTests(source: LexedSource): Finding[] {
   const findings: Finding[] = [];
   const text = codeText(source);
 
-  for (const match of text.matchAll(/\b(it|test)\s*((?:\.\w+)*)\s*\(/g)) {
+  // A leading dot is a method call such as `pattern.test(text)`, never a test declaration.
+  for (const match of text.matchAll(/(?<![.\w$])(it|test)\s*((?:\.\w+)*)\s*\(/g)) {
     const start = match.index ?? 0;
     if (modifierSegments(match[2] ?? '').some(isFocus)) {
       findings.push(focusedFinding(source.path, text, start));

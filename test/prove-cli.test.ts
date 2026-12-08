@@ -1,0 +1,223 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, describe, it } from 'node:test';
+
+const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
+const roots: string[] = [];
+
+/**
+ * Intent, from the captain's words ("understand under 2 seconds", "invariants
+ * rule it out") and PIF-3 part 3: the real command proves a project in at most
+ * four lines, names one seed to replay a failure, and refuses a spec or a trace
+ * that was edited to skip a gate.
+ */
+describe('pippy prove end to end', () => {
+  after(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('proves a briefed project in two lines and names its replay command', () => {
+    const root = briefed('clean');
+
+    const result = run(root, 'prove');
+    assert.equal(result.status, 0, result.stderr);
+    const lines = result.stdout.trim().split('\n');
+    assert.equal(lines.length, 2);
+    assert.match(lines[0] ?? '', /^pippy prove · pass · 6 invariants · 4\/4 transitions · 8 seeds · \d+ moves · spec sha256 [0-9a-f]{12}$/);
+    assert.match(lines[1] ?? '', /replay with pippy prove --seed pippy/);
+  });
+
+  it('replays the same seed to the same report', () => {
+    const root = briefed('replay');
+
+    const first = run(root, 'prove', '--json');
+    const again = run(root, 'prove', '--json');
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(again.stdout, first.stdout);
+  });
+
+  it('refuses a project that was never briefed', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'unbriefed', scripts: {} }) });
+    const result = run(root, 'prove');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /no readable \.pippy\/spec\.json; run pippy init/);
+  });
+
+  it('blocks a spec edited after it was locked', () => {
+    const root = briefed('spec-edit');
+    const path = join(root, '.pippy', 'spec.json');
+    const spec = JSON.parse(readFileSync(path, 'utf8')) as { invariants: unknown[] };
+    spec.invariants = spec.invariants.slice(0, 2);
+    writeFileSync(path, `${JSON.stringify(spec, null, 2)}\n`);
+
+    const result = run(root, 'prove');
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /spec was modified after locking/);
+  });
+
+  it('blocks a state file the recorded trace never reached', () => {
+    const root = briefed('forged');
+    run(root, 'step', 'pass');
+
+    const path = join(root, '.pippy', 'state.json');
+    const state = JSON.parse(readFileSync(path, 'utf8')) as { step: string; statuses: Record<string, string>; revision: number };
+    state.step = 'ship';
+    state.statuses['build'] = 'passed';
+    state.statuses['clean'] = 'passed';
+    state.statuses['prove'] = 'passed';
+    state.statuses['ship'] = 'active';
+    state.revision = 4;
+    writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
+
+    const result = run(root, 'prove');
+    assert.equal(result.status, 2);
+    assert.match(result.stdout, /proof\/trace/);
+    assert.match(result.stdout, /saved state is at revision 4 but the trace ends at revision 1/);
+  });
+
+  it('keeps the Prove step shut while the proof fails', () => {
+    const root = briefed('gate');
+    run(root, 'step', 'pass');
+    run(root, 'step', 'pass');
+    run(root, 'step', 'pass');
+
+    const testPath = join(root, 'test', 'order.test.ts');
+    rmSync(testPath);
+
+    const blocked = run(root, 'step', 'pass');
+    assert.equal(blocked.status, 2);
+    assert.match(blocked.stderr, /prove did not pass, so the step stays at Prove/);
+    assert.match(blocked.stderr, /test\/deleted/);
+    assert.match(run(root, 'step', 'status').stdout, /Prove \(active\)/);
+
+    writeFileSync(testPath, 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n');
+    const advanced = run(root, 'step', 'pass');
+    assert.equal(advanced.status, 0, advanced.stderr);
+    assert.match(advanced.stdout, /Ship \(active\)/);
+  });
+
+  it('keeps Ship shut when the state claims a gate the trace never reached', () => {
+    const root = briefed('ship-forge');
+    run(root, 'step', 'pass');
+    run(root, 'step', 'pass');
+    run(root, 'step', 'pass');
+
+    const path = join(root, '.pippy', 'state.json');
+    const state = JSON.parse(readFileSync(path, 'utf8')) as { step: string; statuses: Record<string, string>; revision: number };
+    state.step = 'ship';
+    state.statuses['prove'] = 'passed';
+    state.statuses['ship'] = 'active';
+    state.revision = 4;
+    writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
+
+    const result = run(root, 'step', 'pass');
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /the recorded trace does not reach the saved state/);
+
+    const reset = run(root, 'step', 'restart');
+    assert.equal(reset.status, 0, reset.stderr);
+    const trace = readFileSync(join(root, '.pippy', 'trace.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(trace.length, 1);
+    assert.match(run(root, 'step', 'status').stdout, /Brief \(active\)/);
+  });
+
+  it('passes the Prove step once the trace agrees, and writes its move down', () => {
+    const root = briefed('advance');
+    run(root, 'step', 'pass');
+    run(root, 'step', 'pass');
+    run(root, 'step', 'pass');
+
+    const advanced = run(root, 'step', 'pass');
+    assert.equal(advanced.status, 0, advanced.stderr);
+    assert.match(advanced.stdout, /Ship \(active\)/);
+
+    const trace = readFileSync(join(root, '.pippy', 'trace.jsonl'), 'utf8').trim().split('\n');
+    assert.equal(trace.length, 4);
+    assert.deepEqual(JSON.parse(trace[3] ?? '{}'), {
+      revision: 4,
+      step: 'prove',
+      from: 'active',
+      action: 'pass',
+      to: 'passed',
+      active: 'ship',
+    });
+  });
+});
+
+/**
+ * Intent, from PIF-3 sensor catalog item 4: a change that deletes a test or
+ * strips its assertions is blocked by the scan a hook runs on every edit.
+ */
+describe('pippy scan --diff blocks tampering with tests', () => {
+  after(() => {
+    for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('blocks a deleted test file and names it', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'tests', scripts: { test: 'node --test' } }),
+      'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
+      'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    });
+    rmSync(join(root, 'test', 'order.test.ts'));
+
+    const result = run(root, 'scan', '--diff');
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /test\/order\.test\.ts:1 test\/deleted/);
+  });
+
+  it('blocks a test with an assertion removed', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'tests', scripts: { test: 'node --test' } }),
+      'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
+      'test/order.test.ts': ['import assert from "node:assert/strict";', '', 'assert.equal(1, 1);', 'assert.equal(2, 2);'].join('\n'),
+    });
+    writeFileSync(join(root, 'test', 'order.test.ts'), ['import assert from "node:assert/strict";', '', 'assert.equal(1, 1);'].join('\n'));
+
+    const result = run(root, 'scan', '--diff');
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /test\/order\.test\.ts:3 test\/weakened/);
+  });
+});
+
+function run(cwd: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** A committed project that has been through `pippy init`, ready to prove. */
+function briefed(name: string): string {
+  const root = repo({
+    'package.json': JSON.stringify({ name, scripts: { test: 'node --test' } }),
+    'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
+    'src/shell/save.ts': 'import { total } from "../core/order.js";\nexport const save = total;\n',
+    'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+  });
+  const init = run(root, 'init');
+  if (init.status !== 0) throw new Error(`pippy init failed: ${init.stderr}`);
+  return root;
+}
+
+function repo(files: Readonly<Record<string, string>>): string {
+  const root = mkdtempSync(join(tmpdir(), 'pippy-prove-'));
+  roots.push(root);
+  writeFileSync(join(root, '.gitignore'), '.pippy/state.json\n.pippy/trace.jsonl\n');
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  git(root, 'init', '-q');
+  git(root, 'add', '-A');
+  git(root, '-c', 'user.name=pippy', '-c', 'user.email=pippy@example.com', 'commit', '-qm', 'fixture');
+  return root;
+}
+
+function git(cwd: string, ...args: string[]): void {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+}

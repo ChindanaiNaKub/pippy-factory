@@ -11,7 +11,7 @@ Everything runs on your machine: no telemetry, no API calls, no credentials.
 | **Brief** | Reads the repository, infers languages, commands and layers, then locks what must stay true. |
 | **Build** | Guards each edit against the dependency rule, core purity and compiler escapes. |
 | **Clean** | Removes slop: duplicated helpers, hollow tests, dead exports, needless complexity. |
-| **Prove** | Runs seeded simulation and every allowed state transition against the locked spec. |
+| **Prove** | Simulates seeded runs over the machine and checks every move against the locked spec. |
 | **Ship** | Confirms an untampered spec and a readable intent check before the change leaves. |
 
 A state can only move forward through these steps, one at a time, and only by the transitions in the spec. An agent cannot skip a gate.
@@ -85,6 +85,44 @@ with old violations does not bury the one an agent just wrote. New untracked fil
 count as changed from line one. `--staged` scans what is about to be committed and
 `--base <ref>` scans what a branch adds.
 
+## Prove
+
+`pippy prove` is the gate that catches what a green test suite hides. It runs three
+checks over the locked spec and prints one verdict:
+
+1. **Transitions.** It walks every state the factory can reach and every action,
+   and holds the engine to the spec in both directions: no move the spec forbids,
+   and no spec rule the engine never takes.
+2. **Simulation.** It drives seeded random action sequences through the state
+   machine and a simulated shell, cutting a write short at an unpredictable point.
+   After every move it checks the six state invariants and reads the state file
+   back, so a broken invariant or a half-written state is found with the seed that
+   found it.
+3. **The recorded trace.** Every `pippy step pass|fail|retry|restart` appends its
+   move to `.pippy/trace.jsonl`. `prove` replays that file on the engine, holds
+   each move to the spec, and requires the saved `.pippy/state.json` to be exactly
+   the state the trace ends in. A hand-edited state that skips a gate is therefore
+   blocked, not silently accepted.
+
+A failing run prints the seed that replays it:
+
+```
+pippy prove · blocked · 6 invariants · 4/4 transitions · 1 seeds · 1 moves · spec sha256 826b01332bb0
+  ✕ proof/invariant · the state violates INV-3 after pass
+  replay · pippy prove --seed 'pippy' --steps 64
+```
+
+The first run takes `--seed` exactly as given and later runs append `#1`, `#2`, so
+re-running with the printed seed repeats the same failure first.
+
+`pippy prove` also blocks a spec edited after it was locked, a re-lock that weakens
+a gate, and a change that deletes a test file or removes assertions from one.
+
+The factory itself is held to the same facts. Before every `pippy step` action the
+saved state must be the state the recorded trace ends in, and passing **Prove** or
+**Ship** runs the whole proof, so an edited `.pippy/state.json` cannot skip a gate.
+`pippy step restart` begins a new history when a trace is lost or broken.
+
 ## Commands
 
 ```
@@ -98,6 +136,11 @@ pippy scan [--diff]      every sensor on the whole project, or on what changed
 pippy spec show          print the locked spec
 pippy spec verify        check the spec against its lock
 pippy spec lock          re-lock after a reviewed change
+pippy prove [options]    simulate, check every transition and the recorded trace
+  --seed <seed>            the seed to run (default pippy); a failing seed replays
+  --runs <n>               how many seeds to try (default 8)
+  --steps <n>              how many actions in one run (default 64)
+  --json                   the full proof, for an agent
 pippy step [status]      show the factory state
 pippy step pass|fail|retry|restart
 ```
@@ -111,7 +154,7 @@ person has to see, then where the rest are. `--json` holds them all.
 
 pippy practices the model it enforces:
 
-- `src/core/` - pure, deterministic: state machine, invariants, canonical hashing, spec and lock rules, layer and context inference, the source lexer and every sensor. No filesystem, network, clock, randomness or environment.
+- `src/core/` - pure, deterministic: state machine, invariants, canonical hashing, spec and lock rules, layer and context inference, the source lexer, every sensor, and the seeded simulator with its in-memory shell. No filesystem, network, clock, randomness or environment; even its random numbers come from a seed.
 - `src/shell/` - the world: filesystem scanning, manifests, git diff, `.pippy/` persistence.
 - `src/cli/` - argument parsing, exit codes and terminal output.
 
@@ -124,11 +167,16 @@ npm ci
 npm run check
 ```
 
-`npm run check` type-checks, builds and runs the full `node --test` suite, including the formal bounded check of the state machine, the seeded property test of the spec lock, and the seeded property test checking that the dependency rule reports exactly the outward imports.
+`npm run check` type-checks, builds and runs the full `node --test` suite, including the formal bounded check of the state machine, the seeded property test of the spec lock, the seeded property test checking that the dependency rule reports exactly the outward imports, the bounded check that the engine accepts exactly the moves the spec allows, and the seeded property test that a seed always replays the same run.
 
 The sensors are pure functions over file text, so a test plants a violation in a
-string and asserts which rule fired and on which line; `test/scan-cli.test.ts` runs
-the built CLI against throwaway git repositories for the end-to-end behaviour.
+string and asserts which rule fired and on which line; `test/scan-cli.test.ts` and
+`test/prove-cli.test.ts` run the built CLI against throwaway git repositories for the
+end-to-end behaviour.
+
+pippy does not shell out to Quint, Dafny or Z3. Its invariants are checked by seeded
+simulation and by walking the machine's reachable states, which needs no external
+solver and no network.
 
 ## License
 

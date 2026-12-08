@@ -9,6 +9,8 @@ export {
   initialState,
   isComplete,
   parseState,
+  serializeState,
+  statesEqual,
   transition,
 } from './state.js';
 export type { FactoryAction, FactoryState, Invariant, StepStatus, TransitionResult } from './state.js';
@@ -49,8 +51,8 @@ export type {
 export { extractImports, isCodeFile, languageOf } from './imports.js';
 export type { Language } from './imports.js';
 
-export { RULES, countFindings, dedupeFindings, finding, ruleSeverity, sortFindings } from './findings.js';
-export type { Finding, FindingCounts, RuleDefinition, RuleTier, Severity } from './findings.js';
+export { PROOF_RULES, RULES, countFindings, dedupeFindings, finding, ruleSeverity, sortFindings } from './findings.js';
+export type { Finding, FindingCounts, ProofRule, RuleDefinition, RuleTier, Severity } from './findings.js';
 
 export { codeText, lexSource, lineOfOffset, lineOffset, matchingBracket } from './lexer.js';
 export type { LexedLine, LexedSource } from './lexer.js';
@@ -69,5 +71,28 @@ export { checkSlop } from './slop.js';
 export { detectLayersOf, scanSources, sourceFileOf } from './scan.js';
 export type { ProjectSource, ScanReport } from './scan.js';
 
-export { mergeScopes, parseUnifiedDiff, wholeFiles, withinScope } from './diff.js';
-export type { DiffScope } from './diff.js';
+export { mergeScopes, parseDiffEdits, parseUnifiedDiff, wholeFiles, withinScope } from './diff.js';
+export type { DiffFile, DiffLine, DiffScope } from './diff.js';
+
+export { nextInt, nextUint32, rngOf, seedOf } from './random.js';
+export type { Rng } from './random.js';
+
+export {
+  checkTrace,
+  formatTrace,
+  isTraceMove,
+  isTransitionRule,
+  moveOf,
+  parseTrace,
+  ruleMatchesMove,
+  verifyTrace,
+} from './trace.js';
+export type { TraceMove, TraceViolation } from './trace.js';
+
+export { emptyShell, persist, recover } from './simShell.js';
+export type { ShellCrash, SimShell } from './simShell.js';
+
+export { exploreTransitions, seedForRun, simulate } from './simulate.js';
+export type { SimulationOptions, SimulationReport, SimulationViolation, TransitionExploration } from './simulate.js';
+
+export { checkTamper, isTestFile } from './tamper.js';

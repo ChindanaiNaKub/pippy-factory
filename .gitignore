@@ -5,4 +5,5 @@ coverage/
 .DS_Store
 .pippy/state.json
 .pippy/context.json
+.pippy/trace.jsonl
 .infinitary-artifacts/

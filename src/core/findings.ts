@@ -3,6 +3,17 @@ export type Severity = 'block' | 'warn';
 
 export type RuleTier = 'integrity' | 'structure' | 'cognitive' | 'proof';
 
+/** The rules the prover can raise, named once so its violations cannot drift from RULES. */
+export const PROOF_RULES = [
+  'proof/transition',
+  'proof/trace',
+  'proof/invariant',
+  'proof/recovery',
+  'proof/engine',
+] as const;
+
+export type ProofRule = (typeof PROOF_RULES)[number];
+
 export interface RuleDefinition {
   readonly id: string;
   readonly severity: Severity;
@@ -36,6 +47,14 @@ export const RULES: readonly RuleDefinition[] = [
   { id: 'integrity/secret', severity: 'block', tier: 'integrity', title: 'secret in source' },
   { id: 'test/hollow', severity: 'block', tier: 'proof', title: 'test asserts nothing' },
   { id: 'test/focused', severity: 'block', tier: 'proof', title: 'only or skip left in a test' },
+  { id: 'test/deleted', severity: 'block', tier: 'proof', title: 'test file deleted' },
+  { id: 'test/weakened', severity: 'block', tier: 'proof', title: 'assertions removed from a test' },
+  { id: 'spec/tampered', severity: 'block', tier: 'proof', title: 'locked spec changed' },
+  { id: 'proof/transition', severity: 'block', tier: 'proof', title: 'the spec and the engine allow different moves' },
+  { id: 'proof/trace', severity: 'block', tier: 'proof', title: 'a recorded move is not one the spec allows' },
+  { id: 'proof/invariant', severity: 'block', tier: 'proof', title: 'a simulated state broke an invariant' },
+  { id: 'proof/recovery', severity: 'block', tier: 'proof', title: 'the saved state file holds no legal state' },
+  { id: 'proof/engine', severity: 'block', tier: 'proof', title: 'the engine rejects a recorded action' },
 ];
 
 export interface Finding {
