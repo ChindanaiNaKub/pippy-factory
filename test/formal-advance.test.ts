@@ -105,15 +105,17 @@ describe('formal: the factory never moves past a closed gate', () => {
 });
 
 function openGates(): AdvanceGates {
-  return { traceClear: true, proofClear: true, intentClear: true };
+  return { traceClear: true, scanClear: true, proofClear: true, intentClear: true };
 }
 
-/** All eight combinations, because a gate the code reads wrongly would show up as an allowed move. */
+/** All sixteen combinations, because a gate the code reads wrongly would show up as an allowed move. */
 function gateCombinations(): AdvanceGates[] {
   const combinations: AdvanceGates[] = [];
   for (const traceClear of [true, false]) {
-    for (const proofClear of [true, false]) {
-      for (const intentClear of [true, false]) combinations.push({ traceClear, proofClear, intentClear });
+    for (const scanClear of [true, false]) {
+      for (const proofClear of [true, false]) {
+        for (const intentClear of [true, false]) combinations.push({ traceClear, scanClear, proofClear, intentClear });
+      }
     }
   }
   return combinations;

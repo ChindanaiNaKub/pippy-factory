@@ -2,7 +2,7 @@ import { finding, type Finding } from './findings.js';
 import { isTestPath } from './layers.js';
 import { codeText, lineOfOffset, matchingBracket, type LexedSource } from './lexer.js';
 import { scanImports } from './importStatements.js';
-import { isCodeSpecifier, isRelativeSpecifier, resolveSpecifier } from './resolve.js';
+import { isCodeSpecifier, isRelativeSpecifier, resolveSpecifier, type PathAlias } from './resolve.js';
 
 const STUB_COMMENT = /\b(?:TODO|FIXME|HACK|XXX)\b/;
 const STUB_CODE = /\bNotImplementedError\b|\bnot implemented\b|\btodo!\(|\bunimplemented!\(/i;
@@ -19,13 +19,13 @@ const ASSERTION = /\bassert|expect\s*\(|\.toBe\b|\bshould\b|\bt\.(?:equal|deepEq
  * that is not there, an error nobody sees, a stub in a runtime path, a secret in
  * source, a test that asserts nothing. Every one of these blocks.
  */
-export function checkSlop(sources: readonly LexedSource[]): Finding[] {
+export function checkSlop(sources: readonly LexedSource[], aliases: readonly PathAlias[] = []): Finding[] {
   const known = new Set(sources.map((source) => source.path));
   const findings: Finding[] = [];
 
   for (const source of sources) {
     const test = isTestPath(source.path);
-    findings.push(...checkPhantomImports(source, known));
+    findings.push(...checkPhantomImports(source, known, aliases));
     if (test) {
       findings.push(...checkTests(source));
       continue;
@@ -38,11 +38,12 @@ export function checkSlop(sources: readonly LexedSource[]): Finding[] {
   return findings;
 }
 
-function checkPhantomImports(source: LexedSource, known: ReadonlySet<string>): Finding[] {
+function checkPhantomImports(source: LexedSource, known: ReadonlySet<string>, aliases: readonly PathAlias[]): Finding[] {
   const findings: Finding[] = [];
   for (const statement of scanImports(source)) {
-    if (!isRelativeSpecifier(statement.specifier) || !isCodeSpecifier(statement.specifier)) continue;
-    if (resolveSpecifier(source.path, statement.specifier, known) !== undefined) continue;
+    const aliased = aliases.some((alias) => (alias.exact === true ? statement.specifier === alias.prefix : statement.specifier.startsWith(alias.prefix)));
+    if ((!isRelativeSpecifier(statement.specifier) && !aliased) || !isCodeSpecifier(statement.specifier)) continue;
+    if (resolveSpecifier(source.path, statement.specifier, known, aliases) !== undefined) continue;
     findings.push(
       finding(
         'integrity/phantom-import',

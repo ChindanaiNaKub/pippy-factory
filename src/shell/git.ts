@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
+import { readSourceTexts } from './scan.js';
 
 export interface WorkingDiff {
   /** Unified diff text with no context lines: only the added lines matter to a sensor. */
@@ -48,6 +50,24 @@ export function gitHooksDirectory(root: string): string | undefined {
   if (result.error !== undefined || result.status !== 0) return undefined;
   const path = result.stdout.trim();
   return path.length === 0 ? undefined : resolve(root, path);
+}
+
+/**
+ * A digest of HEAD plus every readable source file, so an answer given for
+ * one tree cannot be spent on another. Factory state lives outside the
+ * scanned sources, so recording the answer itself does not move the digest.
+ */
+export function treeDigest(root: string): string {
+  const hash = createHash('sha256');
+  hash.update(run(root, ['rev-parse', 'HEAD'])?.trim() ?? 'none');
+  const { sources } = readSourceTexts(root);
+  for (const source of [...sources].sort((left, right) => left.path.localeCompare(right.path))) {
+    hash.update(source.path);
+    hash.update('\0');
+    hash.update(source.content);
+    hash.update('\0');
+  }
+  return hash.digest('hex');
 }
 
 /** A generated file or a wide rename can exceed spawnSync's 1 MiB default and fail as a missing repository. */

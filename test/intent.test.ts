@@ -47,6 +47,16 @@ describe('the plain-English intent check', () => {
     assert.equal(verifyIntent(undefined, DIGEST, prompt).confirmed, false);
   });
 
+  it('binds a yes to the tree it was given for', () => {
+    const prompt = intentPrompt('core-shell');
+    const record = buildIntent(DIGEST, prompt, 'yes', 'tree-a');
+    assert.deepEqual(parseIntent(record), record);
+    assert.equal(verifyIntent(record, DIGEST, prompt, 'tree-a').confirmed, true);
+    const stale = verifyIntent(record, DIGEST, prompt, 'tree-b');
+    assert.equal(stale.confirmed, false);
+    assert.match(stale.reason, /tree changed since the last answer/);
+  });
+
   it('says why an answer does not count', () => {
     const prompt = intentPrompt('core-shell');
     assert.match(verifyIntent(undefined, DIGEST, prompt).reason, /no intent answer/);

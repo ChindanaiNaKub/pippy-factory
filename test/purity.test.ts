@@ -45,6 +45,20 @@ describe('deterministic core purity sensor', () => {
     assert.deepEqual(rulesOf(report.findings), ['purity/clock@src/core/message.ts:4']);
   });
 
+  it('blocks dynamic execution in Core', () => {
+    const report = scanOf({
+      'src/core/run.ts': ['export const run = (code: string) => eval(code);', "export const build = (body: string) => new Function(body);"].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['purity/io@src/core/run.ts:1', 'purity/io@src/core/run.ts:2']);
+  });
+
+  it('blocks a run-time module import in a Python core', () => {
+    const report = scanOf({
+      'src/core/load.py': ["import importlib", "mod = importlib.import_module('os')", "other = __import__('sys')"].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['purity/io@src/core/load.py:2', 'purity/io@src/core/load.py:3']);
+  });
+
   it('blocks the clock in a Clean Architecture entity and use case', () => {
     const report = scanOf({
       'src/domain/entities/order.ts': ['export function placedAt() {', '  return new Date();', '}'].join('\n'),

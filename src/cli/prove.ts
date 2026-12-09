@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
   checkTamper,
   hashSpec,
@@ -8,6 +9,8 @@ import {
   parseState,
   parseTrace,
   pippyProofs,
+  replayTrace,
+  refusalReasons,
   shortDigest,
   simulate,
   statesEqual,
@@ -15,12 +18,14 @@ import {
   verifySpecLock,
   verifyTrace,
   type FactorySpec,
+  type FactoryState,
   type Finding,
   type GateProofReport,
   type SimulationReport,
   type TraceViolation,
 } from '../core/index.js';
-import { pippyPaths, readJson, readText, readWorkingDiff } from '../shell/index.js';
+import { pippyPaths, readJson, readText, readWorkingDiff, treeDigest, writeJson } from '../shell/index.js';
+import { collectFindings } from './scan.js';
 
 export const DEFAULT_SEED = 'pippy';
 export const DEFAULT_RUNS = 8;
@@ -31,6 +36,8 @@ export interface ProveOptions {
   readonly runs: number;
   readonly steps: number;
   readonly json: boolean;
+  /** Run the locked native commands; hosts that only need the simulation pass false. */
+  readonly native?: boolean;
 }
 
 export interface ProofOutcome {
@@ -64,6 +71,22 @@ interface Proof {
   readonly trace: readonly TraceViolation[];
   readonly tamper: readonly Finding[];
   readonly proofs: readonly GateProofReport[];
+  /** Blocking sensor findings on the whole project; prove must not pass over them. */
+  readonly scan: readonly Finding[];
+  readonly scanRefused: readonly string[];
+  readonly native: NativeOutcome;
+}
+
+interface NativeResult {
+  readonly id: string;
+  readonly command: string;
+  readonly code: number;
+  readonly tail: readonly string[];
+}
+
+interface NativeOutcome {
+  readonly results: readonly NativeResult[];
+  readonly blockers: readonly string[];
 }
 
 export function prove(root: string, options: ProveOptions): ProofOutcome {
@@ -78,7 +101,14 @@ export function prove(root: string, options: ProveOptions): ProofOutcome {
   // The planted rules are independent of this project: a user can run them here
   // and see a blind sensor fail even when its own repository has no violation.
   const proofs = pippyProofs();
-  const proof: Proof = { spec, digest, report, trace, tamper, proofs };
+  const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
+  const scan = 'error' in collected ? [] : collected.facts.findings.filter((finding) => finding.severity === 'block');
+  const scanRefused =
+    'error' in collected
+      ? [collected.error]
+      : [...refusalReasons(collected.facts.evidence)];
+  const native = options.native === false ? { results: [], blockers: [] } : runNativeCommands(root, spec, digest);
+  const proof: Proof = { spec, digest, report, trace, tamper, proofs, scan, scanRefused, native };
   const errors = blockersOf(proof);
 
   if (options.json) {
@@ -132,7 +162,28 @@ export function checkRecordedTrace(root: string, spec: FactorySpec): TraceViolat
   if (moves === undefined) {
     return [{ index: -1, rule: 'proof/trace', reason: '.pippy/trace.jsonl holds a line that is not a recorded move' }];
   }
-  return verifyTrace(moves, spec.transitions, state);
+  const violations = verifyTrace(moves, spec.transitions, undefined);
+  if (violations.length > 0 || state === undefined) return violations;
+  // The trace is written before the state, so a crash between the two leaves
+  // the state behind, never ahead. Behind is healable; ahead is a forgery.
+  const end = replayTrace(moves);
+  if (end !== undefined && !statesEqual(end, state)) {
+    const prefix = replayTrace(moves.filter((move) => move.revision <= state.revision));
+    const behind = prefix !== undefined && statesEqual(prefix, state);
+    if (!behind) {
+      return [{ index: -1, rule: 'proof/trace', reason: `saved state is at revision ${state.revision} but the trace ends at revision ${end.revision}` }];
+    }
+  }
+  return violations;
+}
+
+/** The state the recorded trace ends in, when the trace itself replays clean. */
+export function recordedEndState(root: string, spec: FactorySpec): FactoryState | undefined {
+  const text = readText(pippyPaths(root).trace);
+  if (text === undefined) return undefined;
+  const moves = parseTrace(text);
+  if (moves === undefined || verifyTrace(moves, spec.transitions, undefined).length > 0) return undefined;
+  return replayTrace(moves);
 }
 
 function checkWorkingDiff(root: string): Finding[] {
@@ -153,6 +204,11 @@ function blockersOf(proof: Proof): string[] {
   for (const finding of proof.tamper) {
     reasons.push(`${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
   }
+  for (const reason of proof.scanRefused) reasons.push(`evidence refused · ${reason}`);
+  for (const finding of proof.scan) {
+    reasons.push(`${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
+  }
+  reasons.push(...proof.native.blockers);
   for (const gate of proof.proofs) {
     for (const failure of proofFailures(gate)) reasons.push(`red proof · ${gate.gate} · ${failure}`);
   }
@@ -225,5 +281,95 @@ function payloadOf(proof: Proof, options: ProveOptions): unknown {
     failingSequence: report.failingSequence ?? null,
     trace: proof.trace,
     tamper: proof.tamper,
+    scan: { blocking: proof.scan.length, findings: proof.scan },
+    native: { commands: proof.native.results.map((result) => result.id), results: proof.native.results },
   };
+}
+
+const NATIVE_IDS = new Set(['typecheck', 'build', 'test']);
+const NATIVE_TIMEOUT_MS = 180_000;
+const UNSAFE_COMMAND = /[;|&$><`\\\n\r]/;
+
+/**
+ * The locked typecheck, build and test commands, run for real and cached
+ * by tree plus spec digest, so a studio request or a repeat prove does not
+ * re-run a suite that already answered for this exact tree. A nested prove
+ * inside a native command never recurses.
+ */
+function runNativeCommands(root: string, spec: FactorySpec, digest: string): NativeOutcome {
+  const commands = spec.context.commands.filter((command) => NATIVE_IDS.has(command.id));
+  if (commands.length === 0) return { results: [], blockers: [] };
+  const paths = pippyPaths(root);
+  const tree = treeDigest(root);
+  // A native command on this very tree may itself call prove here; that
+  // nested prove must not recurse. Proves of other trees still run native.
+  if (process.env['PIPPY_NATIVE_TREE'] === tree) return { results: [], blockers: [] };
+  const signature = commands.map((command) => `${command.id}=${command.command}`).join('\n');
+  const cached = parseNativeCache(readJson(paths.native));
+  const cacheHit = cached !== undefined && cached.tree === tree && cached.spec === digest && cached.signature === signature;
+  if (cacheHit) return { results: cached.results, blockers: nativeBlockers(cached.results) };
+  const results: NativeResult[] = [];
+  for (const command of commands) {
+    if (UNSAFE_COMMAND.test(command.command)) {
+      results.push({ id: command.id, command: command.command, code: 2, tail: ['refused: command text holds shell characters'] });
+      break;
+    }
+    const run = spawnSync(command.command, {
+      shell: true,
+      cwd: root,
+      encoding: 'utf8',
+      timeout: NATIVE_TIMEOUT_MS,
+      maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, PIPPY_NATIVE_TREE: tree, CI: '1' },
+    });
+    const timedOut = run.error !== undefined && (run.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
+    const code = timedOut ? 124 : (run.status ?? 1);
+    results.push({ id: command.id, command: command.command, code, tail: tailOf(`${run.stdout ?? ''}\n${run.stderr ?? ''}`) });
+    if (code !== 0) break;
+  }
+  // The cache is an optimisation; a failed write leaves the verdict standing.
+  try {
+    writeJson(paths.native, { schema: 'pippy.native/v1', tree, spec: digest, signature, results });
+    return { results, blockers: nativeBlockers(results) };
+  } catch {
+    return { results, blockers: nativeBlockers(results) };
+  }
+}
+
+function nativeBlockers(results: readonly NativeResult[]): string[] {
+  return results
+    .filter((result) => result.code !== 0)
+    .map((result) => `native · ${result.command} failed (exit ${result.code})`);
+}
+
+function tailOf(output: string): string[] {
+  return output
+    .split('\n')
+    .map((line) => line.trim().slice(0, 200))
+    .filter((line) => line.length > 0)
+    .slice(-3);
+}
+
+interface NativeCache {
+  readonly tree: string;
+  readonly spec: string;
+  readonly signature: string;
+  readonly results: NativeResult[];
+}
+
+function parseNativeCache(value: unknown): NativeCache | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record['schema'] !== 'pippy.native/v1') return undefined;
+  if (typeof record['tree'] !== 'string' || typeof record['spec'] !== 'string' || typeof record['signature'] !== 'string') return undefined;
+  if (!Array.isArray(record['results'])) return undefined;
+  const results: NativeResult[] = [];
+  for (const entry of record['results']) {
+    if (typeof entry !== 'object' || entry === null) return undefined;
+    const result = entry as Record<string, unknown>;
+    if (typeof result['id'] !== 'string' || typeof result['command'] !== 'string' || typeof result['code'] !== 'number') return undefined;
+    if (!Array.isArray(result['tail']) || result['tail'].some((line) => typeof line !== 'string')) return undefined;
+    results.push({ id: result['id'], command: result['command'], code: result['code'], tail: result['tail'] as string[] });
+  }
+  return { tree: record['tree'], spec: record['spec'], signature: record['signature'], results };
 }

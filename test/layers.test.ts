@@ -4,6 +4,7 @@ import {
   detectLayers,
   layerById,
   languageCounts,
+  layersWithLocked,
   type SourceFile,
 } from '../src/core/index.js';
 
@@ -74,6 +75,31 @@ describe('adaptive layer detector', () => {
     const layered = model.layers.flatMap((layer) => layer.files);
     assert.equal(layered.includes('tests/order.test.ts'), false);
     assert.equal(layered.includes('src/domain/order.spec.ts'), false);
+  });
+
+  it('keeps locked assignments and kind when fresh detection would move', () => {
+    const locked = detectLayers([file('src/lib/logic.ts'), file('src/shell/db.ts')]);
+    // A person re-filed logic.ts into Core at Brief; the lock is the truth now.
+    const relocked = {
+      ...locked,
+      layers: locked.layers.map((layer) =>
+        layer.id === 'core' ? { ...layer, files: ['src/lib/logic.ts'] } : { ...layer, files: ['src/shell/db.ts'] },
+      ),
+    };
+    const grown = [
+      file('src/lib/logic.ts'),
+      file('src/shell/db.ts'),
+      file('src/core/new-core.ts'),
+      file('src/lib/new-shell.ts'),
+      ...Array.from({ length: 45 }, (_, index) => file(`src/domain/item-${index}.ts`)),
+      file('src/infrastructure/db.ts'),
+    ];
+    const merged = layersWithLocked(relocked, grown);
+    assert.equal(merged.kind, 'core-shell');
+    assert.ok(layerById(merged, 'core')?.files.includes('src/lib/logic.ts'));
+    assert.ok(layerById(merged, 'core')?.files.includes('src/core/new-core.ts'));
+    assert.ok(layerById(merged, 'shell')?.files.includes('src/lib/new-shell.ts'));
+    assert.deepEqual(layerById(merged, 'core')?.files.includes('src/infrastructure/db.ts'), false);
   });
 
   it('counts languages and lines', () => {

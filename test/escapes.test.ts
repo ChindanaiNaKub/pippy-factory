@@ -28,6 +28,20 @@ describe('compiler escape sensor', () => {
     assert.deepEqual(rulesOf(report.findings), ['escape/type-ignore@app/shell/read.py:1']);
   });
 
+  it('blocks a whole-file TypeScript suppression', () => {
+    const report = scanOf({
+      'src/shell/read.ts': ['// @ts-nocheck', 'export const missing = 1;'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['escape/ts-ignore@src/shell/read.ts:1']);
+  });
+
+  it('blocks a pyright suppression in Python', () => {
+    const report = scanOf({
+      'app/shell/read.py': ['value = unknown  # pyright: ignore', 'print(value)'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['escape/type-ignore@app/shell/read.py:1']);
+  });
+
   it('warns on a switch with no default and no never check', () => {
     const report = scanOf({
       'src/shell/label.ts': [

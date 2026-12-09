@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { serializeState, type FactoryState } from '../core/index.js';
 
@@ -12,6 +12,7 @@ export interface PippyPaths {
   readonly state: string;
   readonly trace: string;
   readonly intent: string;
+  readonly native: string;
 }
 
 export function pippyPaths(root: string): PippyPaths {
@@ -24,6 +25,7 @@ export function pippyPaths(root: string): PippyPaths {
     state: join(dir, 'state.json'),
     trace: join(dir, 'trace.jsonl'),
     intent: join(dir, 'intent.json'),
+    native: join(dir, 'native.json'),
   };
 }
 
@@ -45,34 +47,66 @@ export function readText(path: string): string | undefined {
   }
 }
 
+let temporaryCounter = 0;
+
+/**
+ * Publishes content through a per-writer temporary file, synced before the
+ * rename and with the directory after it, so a crash leaves the old bytes
+ * or the new bytes, durable ones either way.
+ */
+function durableWrite(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  temporaryCounter += 1;
+  const temporary = `${path}.tmp-${process.pid}-${temporaryCounter}`;
+  const descriptor = openSync(temporary, 'w');
+  try {
+    writeFileSync(descriptor, content, 'utf8');
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  renameSync(temporary, path);
+  syncDirectory(dirname(path));
+}
+
+function syncDirectory(directory: string): void {
+  try {
+    const descriptor = openSync(directory, 'r');
+    try {
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+  } catch {
+    return;
+  }
+}
+
 /** Writes JSON through a temporary file so a crash never leaves a half spec. */
 export function writeJson(path: string, value: unknown): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  renameSync(temporary, path);
+  durableWrite(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 /** The state file's bytes come from the core codec, so a simulation reads what a run writes. */
 export function writeState(path: string, state: FactoryState): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, serializeState(state), 'utf8');
-  renameSync(temporary, path);
+  durableWrite(path, serializeState(state));
 }
 
-/** One move per line, appended so the history survives a crash without a rewrite. */
+/** One move per line, appended and synced so the history survives a crash without a rewrite. */
 export function appendLine(path: string, line: string): void {
   mkdirSync(dirname(path), { recursive: true });
-  appendFileSync(path, `${line}\n`, 'utf8');
+  const descriptor = openSync(path, 'a');
+  try {
+    writeFileSync(descriptor, `${line}\n`, 'utf8');
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
 }
 
 /** Replaces the whole trace, for a restart that begins a new history. */
 export function writeLines(path: string, lines: readonly string[]): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.tmp`;
-  writeFileSync(temporary, lines.map((line) => `${line}\n`).join(''), 'utf8');
-  renameSync(temporary, path);
+  durableWrite(path, lines.map((line) => `${line}\n`).join(''));
 }
 
 export function ensurePippyDir(root: string): PippyPaths {

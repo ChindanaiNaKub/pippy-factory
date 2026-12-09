@@ -380,6 +380,11 @@ function specCommand(specPath: string, lockPath: string, subcommand: string, opt
       writeError(verification.reason);
       return 2;
     }
+    const problems = validateSpec(spec);
+    if (problems.length > 0) {
+      writeError(`the spec weakens the factory: ${problems.join('; ')}`);
+      return 2;
+    }
     write(`spec verified: sha256 ${shortDigest(hashSpec(spec))} matches its lock`);
     return 0;
   }

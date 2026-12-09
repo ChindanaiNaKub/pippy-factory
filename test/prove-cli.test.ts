@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
+import { createSpecLock, type FactorySpec } from '../src/core/spec.js';
 
 const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
 const roots: string[] = [];
@@ -41,6 +42,39 @@ describe('pippy prove end to end', () => {
     assert.equal(again.stdout, first.stdout);
   });
 
+  it('blocks prove when the project test command fails, and caches by tree', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'native', scripts: { test: 'node -e "process.exit(3)"' } }),
+      'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
+      'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    });
+    assert.equal(run(root, 'init').status, 0);
+
+    const proved = run(root, 'prove');
+    assert.equal(proved.status, 2, proved.stdout);
+    assert.match(proved.stdout, /native · npm test failed/);
+
+    const again = run(root, 'prove');
+    assert.equal(again.status, 2, again.stdout);
+    assert.match(again.stdout, /native · npm test failed/);
+  });
+
+  it('runs a passing native command once per tree', () => {
+    const root = repo({
+      'package.json': JSON.stringify({
+        name: 'native-once',
+        scripts: { test: "node -e \"require('node:fs').appendFileSync('runs.txt', 'x\\n')\"" },
+      }),
+      'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
+      'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    });
+    assert.equal(run(root, 'init').status, 0);
+
+    assert.equal(run(root, 'prove').status, 0);
+    assert.equal(run(root, 'prove').status, 0);
+    assert.equal(readFileSync(join(root, 'runs.txt'), 'utf8'), 'x\n');
+  });
+
   it('refuses a seed, run count or step count it cannot mean', () => {
     const root = briefed('arguments');
 
@@ -60,6 +94,104 @@ describe('pippy prove end to end', () => {
     const fine = run(root, 'prove', '--runs', '2', '--steps', '8');
     assert.equal(fine.status, 0, fine.stderr);
     assert.match(fine.stdout, /2 seeds · \d+ moves/);
+  });
+
+  it('blocks prove while the scan blocks, so Ship cannot hide a violation', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'dirty', scripts: { test: 'node --test' } }),
+      'src/core/order.ts': 'import { save } from "../shell/save.js";\nexport const total = save;\n',
+      'src/shell/save.ts': 'export const save = 1;\n',
+      'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    });
+    assert.equal(run(root, 'init').status, 0);
+
+    const scanned = run(root, 'scan');
+    assert.equal(scanned.status, 2, scanned.stderr);
+    assert.match(scanned.stdout, /boundary\/import/);
+
+    const proved = run(root, 'prove');
+    assert.equal(proved.status, 2, proved.stdout);
+    assert.match(proved.stdout, /boundary\/import/);
+  });
+
+  it('keeps a step shut while the scan blocks', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'dirty-step', scripts: { test: 'node --test' } }),
+      'src/core/order.ts': 'import { save } from "../shell/save.js";\nexport const total = save;\n',
+      'src/shell/save.ts': 'export const save = 1;\n',
+      'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    });
+    assert.equal(run(root, 'init').status, 0);
+
+    const blocked = run(root, 'step', 'pass');
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, /scan did not pass, so the step stays at Brief/);
+    assert.match(blocked.stderr, /boundary\/import/);
+    assert.match(run(root, 'step', 'status').stdout, /Brief \(active\)/);
+  });
+
+  it('refuses a hand-relocked spec that weakens the steps, at every surface', () => {
+    const root = briefed('relock');
+    const specPath = join(root, '.pippy', 'spec.json');
+    const parsed = JSON.parse(readFileSync(specPath, 'utf8')) as FactorySpec;
+    const spec: FactorySpec = { ...parsed, transitions: parsed.transitions.filter((rule) => rule.action !== 'fail') };
+    writeFileSync(specPath, `${JSON.stringify(spec, null, 2)}\n`);
+    writeFileSync(join(root, '.pippy', 'spec.lock.json'), `${JSON.stringify(createSpecLock(spec), null, 2)}\n`);
+
+    const verified = run(root, 'spec', 'verify');
+    assert.equal(verified.status, 2, verified.stderr);
+    assert.match(verified.stderr, /weakens the factory/);
+
+    const advanced = run(root, 'step', 'pass');
+    assert.equal(advanced.status, 2, advanced.stderr);
+    assert.match(advanced.stderr, /weakens the factory/);
+  });
+
+  it('voids an intent yes when the tree changes after the answer', () => {
+    const root = briefed('intent-tree');
+    for (let index = 0; index < 4; index += 1) assert.equal(run(root, 'step', 'pass').status, 0);
+    assert.equal(run(root, 'intent', '--yes').status, 0);
+
+    writeFileSync(join(root, 'src', 'core', 'order.ts'), 'export const total = (items: number[]) => items.length;\n// tweak after the answer\n');
+    const shipped = run(root, 'step', 'pass');
+    assert.equal(shipped.status, 2, shipped.stderr);
+    assert.match(shipped.stderr, /tree changed since the last answer/);
+
+    assert.equal(run(root, 'intent', '--yes').status, 0);
+    assert.equal(run(root, 'step', 'pass').status, 0);
+  });
+
+  it('heals a state file left behind by a crash between trace and state', () => {
+    const root = briefed('heal');
+    run(root, 'step', 'pass');
+    const statePath = join(root, '.pippy', 'state.json');
+    const afterFirst = readFileSync(statePath, 'utf8');
+    run(root, 'step', 'pass');
+    // As if the process died after appending the trace, before writing state.
+    writeFileSync(statePath, afterFirst);
+
+    const proved = run(root, 'prove');
+    assert.equal(proved.status, 0, proved.stdout);
+
+    const advanced = run(root, 'step', 'pass');
+    assert.equal(advanced.status, 0, advanced.stderr);
+    assert.match(advanced.stdout, /revision 3/);
+    assert.match(run(root, 'step', 'status').stdout, /Prove \(active\)/);
+  });
+
+  it('refuses a move while another move holds the lock, and steals a stale one', () => {
+    const root = briefed('locked');
+    const lockPath = join(root, '.pippy', 'advance.lock');
+    writeFileSync(lockPath, 'other-process');
+
+    const blocked = run(root, 'step', 'pass');
+    assert.equal(blocked.status, 2, blocked.stderr);
+    assert.match(blocked.stderr, /another pippy move is in progress/);
+
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, past, past);
+    const advanced = run(root, 'step', 'pass');
+    assert.equal(advanced.status, 0, advanced.stderr);
   });
 
   it('refuses a project that was never briefed', () => {

@@ -14,7 +14,14 @@ export interface ImportStatement {
 export function scanImports(source: LexedSource): ImportStatement[] {
   const state = { inGoBlock: false };
   const statements: ImportStatement[] = [];
-  for (const line of source.lines) {
+  for (let index = 0; index < source.lines.length; index += 1) {
+    const line = source.lines[index] as LexedLine;
+    if (source.language === 'typescript' || source.language === 'javascript') {
+      const statement = typescriptStatement(source.lines, index);
+      statements.push(...statement.found);
+      index = statement.next;
+      continue;
+    }
     statements.push(...importsOnLine(source.language, line, state));
   }
   return statements;
@@ -25,20 +32,26 @@ function importsOnLine(
   line: LexedLine,
   state: { inGoBlock: boolean },
 ): ImportStatement[] {
-  if (language === 'typescript' || language === 'javascript') return typescriptImports(line);
   if (language === 'python') return pythonImports(line);
   if (language === 'go') return goImports(line, state);
   if (language === 'rust') return rustImports(line);
   return [];
 }
 
-function typescriptImports(line: LexedLine): ImportStatement[] {
+/** One import statement, gathered across the lines a formatter split it over. */
+function typescriptStatement(lines: readonly LexedLine[], start: number): { found: ImportStatement[]; next: number } {
+  const line = lines[start] as LexedLine;
   const code = line.code.trim();
   const isStatic = /^import\b/.test(code) || /^export\s+(type\s+)?(\*|\{)/.test(code);
   const isDynamic = /\brequire\s*\(/.test(code) || /(^|[^.\w])import\s*\(/.test(code);
-  if (!isStatic && !isDynamic) return [];
-  const specifier = line.strings.find((value) => value.trim().length > 0);
-  return specifier === undefined ? [] : [{ specifier, line: line.number }];
+  if (!isStatic && !isDynamic) return { found: [], next: start };
+  for (let index = start; index < Math.min(start + 10, lines.length); index += 1) {
+    const current = lines[index] as LexedLine;
+    const specifier = current.strings.find((value) => value.trim().length > 0);
+    if (specifier !== undefined) return { found: [{ specifier, line: line.number }], next: index };
+    if (current.code.includes(';')) break;
+  }
+  return { found: [], next: start };
 }
 
 function pythonImports(line: LexedLine): ImportStatement[] {

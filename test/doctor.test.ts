@@ -29,8 +29,8 @@ describe('pippy doctor', () => {
     const out = run(root, 'doctor');
     assert.equal(out.status, 0, out.stderr + out.stdout);
     assert.match(out.stdout, /guide ok · 6 agents · 0 need attention/);
-    assert.match(out.stdout, /claude · mcp ok · hooks ok · guide ok · import ok/);
-    assert.match(out.stdout, /opencode · mcp ok · plugin ok · guide ok/);
+    assert.match(out.stdout, /claude · mcp ok · hooks ok · canary ok: handler answers · guide ok · import ok/);
+    assert.match(out.stdout, /opencode · mcp ok · plugin ok · hooks warn: plugin injects context only; no blocking hook · guide ok/);
     assert.equal(out.stdout.split('\n').filter((line) => line.startsWith('  ')).length, 6, 'one line per agent');
   });
 
@@ -43,14 +43,22 @@ describe('pippy doctor', () => {
       handshake: boolean;
       guide: string;
       ok: boolean;
-      agents: { id: string; checks: { name: string; state: string }[] }[];
+      agents: { id: string; checks: { name: string; state: string; detail?: string }[] }[];
     };
     assert.equal(report.launcher, 'ok');
     assert.equal(report.handshake, true, 'a real initialize answer came back');
     assert.equal(report.guide, 'ok');
     assert.equal(report.ok, true);
     assert.deepEqual(report.agents.map((agent) => agent.id), ['claude', 'codex', 'opencode', 'cursor', 'git', 'agents']);
-    assert.ok(report.agents.every((agent) => agent.checks.every((check) => check.state === 'ok')));
+    assert.ok(
+      report.agents.every((agent) => agent.checks.every((check) => check.state === 'ok' || (check.state === 'warn' && check.name === 'hooks'))),
+    );
+    const claude = report.agents.find((agent) => agent.id === 'claude');
+    assert.equal(claude?.checks.find((check) => check.name === 'canary')?.state, 'ok', 'the claude hook handler answers a canary');
+    const cursor = report.agents.find((agent) => agent.id === 'cursor');
+    const cursorHooks = cursor?.checks.find((check) => check.name === 'hooks');
+    assert.equal(cursorHooks?.state, 'warn', 'cursor has no blocking hook and doctor says so');
+    assert.match(cursorHooks?.detail ?? '', /no lifecycle hook/);
   });
 
   it('names the fix for a config that points at an old absolute path', () => {
@@ -61,7 +69,7 @@ describe('pippy doctor', () => {
     );
     const out = run(root, 'doctor');
     assert.equal(out.status, 2);
-    assert.match(out.stdout, /claude · mcp stale: the config points at a fixed CLI path · hooks ok · guide ok · import ok · run pippy adapters --agent claude/);
+    assert.match(out.stdout, /claude · mcp stale: the config points at a fixed CLI path · hooks ok · canary ok: handler answers · guide ok · import ok · run pippy adapters --agent claude/);
     const json = run(root, 'doctor', '--json');
     const report = JSON.parse(json.stdout) as { ok: boolean; agents: { id: string; fix?: string }[] };
     assert.equal(report.ok, false);
@@ -93,7 +101,7 @@ describe('pippy doctor', () => {
     writeFileSync(join(root, 'CLAUDE.md'), '# My instructions\n');
     const out = run(root, 'doctor');
     assert.equal(out.status, 2);
-    assert.match(out.stdout, /claude · mcp ok · hooks ok · guide ok · import stale: add @AGENTS\.md to your CLAUDE\.md yourself/);
+    assert.match(out.stdout, /claude · mcp ok · hooks ok · canary ok: handler answers · guide ok · import stale: add @AGENTS\.md to your CLAUDE\.md yourself/);
     assert.equal(out.stdout.includes('run pippy adapters --agent claude'), false, 'no adapter fix is promised for a file we did not write');
   });
 

@@ -9,7 +9,7 @@ import { join } from 'node:path';
  * the machine running the tests.
  */
 const directory = mkdtempSync(join(tmpdir(), 'pippy-clean-path-'));
-for (const name of ['git', 'node', 'sh', 'dirname', 'rm', 'touch', 'mkdir', 'cat']) {
+for (const name of ['git', 'node', 'npm', 'sh', 'dirname', 'rm', 'touch', 'mkdir', 'cat']) {
   const found = spawnSync('which', [name], { encoding: 'utf8' });
   const target = found.stdout.trim();
   if (target.length === 0) continue;

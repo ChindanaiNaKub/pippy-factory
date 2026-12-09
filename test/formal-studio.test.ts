@@ -57,8 +57,10 @@ function reachableStates(): FactoryState[] {
 function gateCombinations(): AdvanceGates[] {
   const combinations: AdvanceGates[] = [];
   for (const traceClear of [true, false]) {
-    for (const proofClear of [true, false]) {
-      for (const intentClear of [true, false]) combinations.push({ traceClear, proofClear, intentClear });
+    for (const scanClear of [true, false]) {
+      for (const proofClear of [true, false]) {
+        for (const intentClear of [true, false]) combinations.push({ traceClear, scanClear, proofClear, intentClear });
+      }
     }
   }
   return combinations;
@@ -77,6 +79,7 @@ function needsIntent(state: FactoryState, action: FactoryAction): boolean {
 function ruleAllows(state: FactoryState, action: FactoryAction, gates: AdvanceGates): boolean {
   if (action === 'restart') return true;
   if (!gates.traceClear) return false;
+  if (action === 'pass' && !gates.scanClear) return false;
   if (needsProof(state, action) && !gates.proofClear) return false;
   if (needsIntent(state, action) && !gates.intentClear) return false;
   const status = state.statuses[state.step];
@@ -85,7 +88,7 @@ function ruleAllows(state: FactoryState, action: FactoryAction, gates: AdvanceGa
 }
 
 describe('formal: studio view shows only moves advance() accepts', () => {
-  it('walks all 11 reachable states and all 8 gate outcomes', () => {
+  it('walks all 11 reachable states and all 16 gate outcomes', () => {
     const states = reachableStates();
     assert.equal(states.length, 11, `expected 11 reachable states, walked ${states.length}`);
     let cases = 0;
@@ -101,12 +104,12 @@ describe('formal: studio view shows only moves advance() accepts', () => {
         cases += 1;
       }
     }
-    assert.equal(cases, 11 * 8);
+    assert.equal(cases, 11 * 16);
   });
 
   it('keeps restart as the only move when the trace is untrusted', () => {
     const state = initialState();
-    const gates: AdvanceGates = { traceClear: false, proofClear: false, intentClear: false };
+    const gates: AdvanceGates = { traceClear: false, scanClear: false, proofClear: false, intentClear: false };
     const view = studioView({ state, gates, findings: [], files: 1, intent, proof, trace: [], digest });
     assert.deepEqual(view.allowedActions, ['restart']);
     assert.equal(view.step.title, 'Brief');
@@ -114,7 +117,7 @@ describe('formal: studio view shows only moves advance() accepts', () => {
 
   it('shows a blocked verdict and the findings the scan handed in', () => {
     const state = initialState();
-    const gates: AdvanceGates = { traceClear: true, proofClear: true, intentClear: true };
+    const gates: AdvanceGates = { traceClear: true, scanClear: true, proofClear: true, intentClear: true };
     const view = studioView({
       state,
       gates,

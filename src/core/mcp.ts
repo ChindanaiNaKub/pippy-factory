@@ -64,6 +64,10 @@ export interface McpPrompt {
   readonly messages: readonly McpPromptMessage[];
 }
 
+/** Bounds an MCP client can impose on a proof run over the serial stdio queue. */
+export const MCP_MAX_RUNS = 64;
+export const MCP_MAX_STEPS = 1024;
+
 const EMPTY_ARGS: Record<string, unknown> = { type: 'object', properties: {}, additionalProperties: false };
 const READ_ONLY: McpToolAnnotations = { readOnlyHint: true, openWorldHint: false };
 const CHANGES_STATE: McpToolAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
@@ -71,7 +75,7 @@ const CHANGES_STATE: McpToolAnnotations = { readOnlyHint: false, destructiveHint
 const STATUS_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['blocked', 'clean', 'done'] },
+    verdict: { type: 'string', enum: ['blocked', 'clean', 'done', 'refuse'] },
     blocking: { type: 'integer', minimum: 0 },
     warnings: { type: 'integer', minimum: 0 },
     files: { type: 'integer', minimum: 0 },
@@ -157,7 +161,7 @@ const CONTEXT_SCHEMA: Record<string, unknown> = {
 const SCAN_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['clean', 'blocked'] },
+    verdict: { type: 'string', enum: ['clean', 'blocked', 'refuse'] },
     files: { type: 'integer', minimum: 0 },
     blocking: { type: 'integer', minimum: 0 },
     warnings: { type: 'integer', minimum: 0 },
@@ -183,7 +187,7 @@ const SCAN_SCHEMA: Record<string, unknown> = {
 const CHECK_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['blocked', 'clean', 'done'] },
+    verdict: { type: 'string', enum: ['blocked', 'clean', 'done', 'refuse'] },
     card: {
       type: 'array',
       items: {
@@ -241,8 +245,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
       type: 'object',
       properties: {
         seed: { type: 'string', description: 'Replay one seed.' },
-        runs: { type: 'integer', minimum: 1, description: 'How many seeds to try.' },
-        steps: { type: 'integer', minimum: 1, description: 'How many actions in one run.' },
+        runs: { type: 'integer', minimum: 1, maximum: MCP_MAX_RUNS, description: 'How many seeds to try.' },
+        steps: { type: 'integer', minimum: 1, maximum: MCP_MAX_STEPS, description: 'How many actions in one run.' },
       },
       additionalProperties: false,
     },

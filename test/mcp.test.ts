@@ -114,6 +114,22 @@ describe('pippy mcp protocol', () => {
     assert.equal(advance?.annotations.destructiveHint, true);
   });
 
+  it('advertises the refuse verdict and bounds the proof size', async () => {
+    const tools = (await resultOf(request('tools/list'))).tools as typeof MCP_TOOLS;
+    const verdictEnum = (name: string): readonly string[] => {
+      const tool = tools.find((candidate) => candidate.name === name);
+      const properties = tool?.outputSchema?.['properties'] as Record<string, Record<string, unknown>>;
+      return properties['verdict']?.['enum'] as readonly string[];
+    };
+    for (const name of ['factory_status', 'scan_diff', 'pippy_check']) {
+      assert.ok(verdictEnum(name).includes('refuse'), `${name} must allow the refuse verdict it returns`);
+    }
+    const proof = tools.find((candidate) => candidate.name === 'check_invariants');
+    const properties = proof?.inputSchema['properties'] as Record<string, Record<string, unknown>>;
+    assert.equal(typeof properties['runs']?.['maximum'], 'number');
+    assert.equal(typeof properties['steps']?.['maximum'], 'number');
+  });
+
   it('lists and resolves the three prompts a client shows as commands', async () => {
     const listed = (await resultOf(modern('prompts/list', '2026-07-28'))).prompts as readonly { readonly name: string }[];
     assert.deepEqual(

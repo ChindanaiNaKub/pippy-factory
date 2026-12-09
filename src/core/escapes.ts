@@ -19,12 +19,12 @@ export function checkEscapes(sources: readonly LexedSource[]): Finding[] {
           finding('escape/as-any', source.path, line.number, 'casts to any, so the compiler cannot check this value; type it or narrow it.'),
         );
       }
-      if (/@ts-ignore|@ts-expect-error/.test(line.comment)) {
+      if (/@ts-ignore|@ts-expect-error|@ts-nocheck/.test(line.comment)) {
         findings.push(
           finding('escape/ts-ignore', source.path, line.number, 'suppresses a compiler error; fix the type instead of ignoring it.'),
         );
       }
-      if (source.language === 'python' && /#\s*type:\s*ignore/.test(line.comment)) {
+      if (source.language === 'python' && /#\s*(?:type|pyright):\s*ignore/.test(line.comment)) {
         findings.push(
           finding('escape/type-ignore', source.path, line.number, 'suppresses a type checker error; annotate or narrow the value instead.'),
         );

@@ -9,6 +9,7 @@ import {
   moveOf,
   parseTrace,
   transition,
+  replayTrace,
   verifyTrace,
   type FactoryAction,
   type FactoryState,
@@ -42,6 +43,13 @@ describe('allowed-transition trace refinement', () => {
 
     const reread = parseTrace(formatTrace(moves));
     assert.deepEqual(reread, moves);
+  });
+
+  it('replays a recorded trace to the state it ends in', () => {
+    const { moves, state } = walk(['pass', 'pass']);
+    assert.deepEqual(replayTrace(moves), state);
+    const forged: TraceMove = { ...(moves[0] as TraceMove), to: 'blocked' };
+    assert.equal(replayTrace([forged]), undefined);
   });
 
   it('reports a move whose target status the spec never allows', () => {

@@ -5,7 +5,7 @@ import {
   shortDigest,
   verifyIntent,
 } from '../core/index.js';
-import { pippyPaths, readJson, writeJson } from '../shell/index.js';
+import { pippyPaths, readJson, treeDigest, writeJson } from '../shell/index.js';
 import { readVerifiedSpec } from './project.js';
 
 export interface IntentOptions {
@@ -40,7 +40,7 @@ export function intent(root: string, options: IntentOptions): IntentOutcome {
   const recorded = parseIntent(readJson(paths.intent));
 
   if (!options.yes && !options.no) {
-    const verification = verifyIntent(recorded, read.digest, prompt);
+    const verification = verifyIntent(recorded, read.digest, prompt, treeDigest(root));
     const status = verification.confirmed ? 'confirmed' : verification.answer === 'no' ? 'not confirmed' : 'unverified';
     return {
       code: 0,
@@ -62,7 +62,7 @@ export function intent(root: string, options: IntentOptions): IntentOutcome {
   }
 
   const answer = options.yes ? 'yes' : 'no';
-  writeJson(paths.intent, buildIntent(read.digest, prompt, answer));
+  writeJson(paths.intent, buildIntent(read.digest, prompt, answer, treeDigest(root)));
   return {
     code: options.yes ? 0 : 2,
     lines: [

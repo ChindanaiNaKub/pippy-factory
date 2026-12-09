@@ -1,6 +1,9 @@
+import { closeSync, existsSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   advanceNeedsIntent,
   advanceNeedsProof,
+  advanceNeedsScan,
   FACTORY_STEPS,
   checkInvariants,
   decideAdvance,
@@ -9,14 +12,16 @@ import {
   intentPrompt,
   moveOf,
   parseIntent,
+  refusalReasons,
   stepDefinition,
   verifyIntent,
   type FactoryAction,
   type FactoryState,
 } from '../core/index.js';
-import { appendLine, readJson, writeLines, writeState, type PippyPaths } from '../shell/index.js';
-import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, checkRecordedTrace, prove } from './prove.js';
+import { appendLine, readJson, treeDigest, writeLines, writeState, type PippyPaths } from '../shell/index.js';
+import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, checkRecordedTrace, prove, recordedEndState } from './prove.js';
 import { readFactoryState, readVerifiedSpec } from './project.js';
+import { collectFindings } from './scan.js';
 
 export interface AdvanceOutcome {
   readonly code: number;
@@ -34,13 +39,26 @@ export interface AdvanceOutcome {
  * never be told a move passed that the CLI would refuse.
  */
 export function advance(root: string, paths: PippyPaths, action: FactoryAction): AdvanceOutcome {
+  const lock = acquireAdvanceLock(paths);
+  if ('error' in lock) return refused(2, [lock.error], undefined);
+  try {
+    return advanceLocked(root, paths, action);
+  } finally {
+    releaseAdvanceLock(lock);
+  }
+}
+
+function advanceLocked(root: string, paths: PippyPaths, action: FactoryAction): AdvanceOutcome {
   const read = readVerifiedSpec(paths);
   if ('error' in read) return refused(read.code, [read.error], undefined);
   const saved = readFactoryState(paths);
   if ('error' in saved) return refused(1, [saved.error], undefined);
 
   const spec = read.spec;
-  const state = saved.state;
+  // The trace is written before the state, so a crash can leave the state
+  // behind it. The trace end is the truth then; a state ahead of it is not.
+  const healed = recordedEndState(root, spec);
+  const state = healed !== undefined && healed.revision > saved.state.revision ? healed : saved.state;
 
   // A recorded trace that does not reach the saved state means a hand-edited file
   // could skip a gate. A restart is the way out of a broken trace, so it is exempt.
@@ -56,6 +74,29 @@ export function advance(root: string, paths: PippyPaths, action: FactoryAction):
           ...violations.slice(0, 2).map((violation) => `  ${violation.rule} · ${violation.reason}`),
           'run pippy step restart to begin again, or pippy prove to see the whole proof',
         ],
+        state,
+      );
+    }
+  }
+
+  // A pass claims the change is guarded, so the scan must be clean before
+  // the expensive proof or the person's intent is even consulted.
+  let scanClear = true;
+  if (advanceNeedsScan(action)) {
+    const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
+    if ('error' in collected) {
+      return refused(2, [`scan could not read the project, so the step stays put:`, `  ${collected.error}`], state);
+    }
+    if (collected.facts.verdict !== 'clean') {
+      scanClear = false;
+      const blocking = collected.facts.findings
+        .filter((finding) => finding.severity === 'block')
+        .slice(0, 2)
+        .map((finding) => `  ${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
+      const refusedEvidence = refusalReasons(collected.facts.evidence).map((reason) => `  evidence refused · ${reason}`);
+      return refused(
+        2,
+        [`scan did not pass, so the step stays at ${stepDefinition(state.step).title}:`, ...blocking, ...refusedEvidence],
         state,
       );
     }
@@ -80,7 +121,7 @@ export function advance(root: string, paths: PippyPaths, action: FactoryAction):
   let intentClear = true;
   if (advanceNeedsIntent(state, action)) {
     const prompt = intentPrompt(spec.layers.kind);
-    const verification = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt);
+    const verification = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt, treeDigest(root));
     if (!verification.confirmed) {
       intentClear = false;
       return refused(
@@ -94,14 +135,16 @@ export function advance(root: string, paths: PippyPaths, action: FactoryAction):
     }
   }
 
-  const decision = decideAdvance(state, action, { traceClear, proofClear, intentClear });
+  const decision = decideAdvance(state, action, { traceClear, scanClear, proofClear, intentClear });
   if (!decision.ok) return refused(1, [decision.reason], state);
 
-  writeState(paths.state, decision.state);
+  // Trace first, state second: a crash between them leaves a state that
+  // trails the trace, which the heal above replays on the next move.
   const line = formatTrace([moveOf(state, action, decision.state)]);
   // A restart begins a new history, so a trace left behind by the old one does not carry over.
   if (action === 'restart') writeLines(paths.trace, [line]);
   else appendLine(paths.trace, line);
+  writeState(paths.state, decision.state);
 
   return { code: 0, lines: stateLines(decision.state), errors: [], state: decision.state };
 }
@@ -131,4 +174,45 @@ export function stateLines(state: FactoryState): string[] {
 
 function refused(code: number, errors: readonly string[], state: FactoryState | undefined): AdvanceOutcome {
   return { code, lines: [], errors, state };
+}
+
+interface AdvanceLock {
+  readonly path: string;
+  readonly token: string;
+  readonly descriptor: number;
+}
+
+const LOCK_STALE_MS = 30_000;
+let lockCounter = 0;
+
+/** One move at a time: parallel agents serialise instead of racing the state file. */
+function acquireAdvanceLock(paths: PippyPaths): AdvanceLock | { readonly error: string } {
+  const path = join(paths.dir, 'advance.lock');
+  lockCounter += 1;
+  const token = `${process.pid}:${lockCounter}:${Date.now()}`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const descriptor = openSync(path, 'wx');
+      writeFileSync(descriptor, token, 'utf8');
+      return { path, token, descriptor };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST') return { error: `could not lock the factory state: ${error instanceof Error ? error.message : String(error)}` };
+      const stale = existsSync(path) && Date.now() - statSync(path).mtimeMs > LOCK_STALE_MS;
+      if (!stale || attempt === 1) {
+        return { error: 'another pippy move is in progress; wait for it, or remove .pippy/advance.lock if no move is running' };
+      }
+      unlinkSync(path);
+    }
+  }
+  return { error: 'another pippy move is in progress; wait for it, or remove .pippy/advance.lock if no move is running' };
+}
+
+function releaseAdvanceLock(lock: AdvanceLock): void {
+  closeSync(lock.descriptor);
+  try {
+    if (readFileSync(lock.path, 'utf8') === lock.token) unlinkSync(lock.path);
+  } catch {
+    return;
+  }
 }

@@ -7,6 +7,7 @@ coverage/
 .pippy/context.json
 .pippy/trace.jsonl
 .pippy/intent.json
+.pippy/native.json
 .pippy/studio.json
 .pippy/agent/cli-path
 .pippy/agent/claude-import

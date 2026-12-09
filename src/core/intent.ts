@@ -18,6 +18,8 @@ export interface IntentRecord {
   readonly spec: string;
   readonly question: string;
   readonly answer: IntentAnswer;
+  /** Digest of the source tree the question was asked about; absent in older records. */
+  readonly tree?: string;
 }
 
 export interface IntentVerification {
@@ -41,8 +43,8 @@ export function intentPrompt(kind: LayerModelKind): IntentPrompt {
   return { statement, question: `${statement} Is that still true of this change?` };
 }
 
-export function buildIntent(specDigest: string, prompt: IntentPrompt, answer: IntentAnswer): IntentRecord {
-  return { schema: 'pippy.intent/v1', spec: specDigest, question: prompt.question, answer };
+export function buildIntent(specDigest: string, prompt: IntentPrompt, answer: IntentAnswer, tree?: string): IntentRecord {
+  return { schema: 'pippy.intent/v1', spec: specDigest, question: prompt.question, answer, ...(tree !== undefined ? { tree } : {}) };
 }
 
 export function parseIntent(value: unknown): IntentRecord | undefined {
@@ -55,7 +57,8 @@ export function parseIntent(value: unknown): IntentRecord | undefined {
   if (typeof spec !== 'string' || spec.length === 0) return undefined;
   if (typeof question !== 'string' || question.length === 0) return undefined;
   if (answer !== 'yes' && answer !== 'no') return undefined;
-  return { schema: 'pippy.intent/v1', spec, question, answer };
+  const tree = record['tree'];
+  return { schema: 'pippy.intent/v1', spec, question, answer, ...(typeof tree === 'string' ? { tree } : {}) };
 }
 
 /**
@@ -67,6 +70,7 @@ export function verifyIntent(
   record: IntentRecord | undefined,
   specDigest: string,
   prompt: IntentPrompt,
+  treeDigest?: string,
 ): IntentVerification {
   if (record === undefined) {
     return { confirmed: false, answer: 'unverified', prompt, reason: 'no intent answer is recorded for this spec' };
@@ -85,6 +89,14 @@ export function verifyIntent(
       answer: 'unverified',
       prompt,
       reason: 'the intent question changed, so the last answer does not cover it',
+    };
+  }
+  if (record.tree !== undefined && treeDigest !== undefined && record.tree !== treeDigest) {
+    return {
+      confirmed: false,
+      answer: 'unverified',
+      prompt,
+      reason: 'the tree changed since the last answer, so it needs a fresh one',
     };
   }
   if (record.answer === 'no') {

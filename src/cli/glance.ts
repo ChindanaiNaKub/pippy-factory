@@ -8,7 +8,7 @@ import {
   verifyIntent,
   type Card,
 } from '../core/index.js';
-import { pippyPaths, readJson } from '../shell/index.js';
+import { pippyPaths, readJson, treeDigest } from '../shell/index.js';
 import { readFactoryState, readVerifiedSpec } from './project.js';
 import { collectFindings, type ScanRequest } from './scan.js';
 
@@ -38,7 +38,7 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
   const { facts } = collected;
   const counts = countFindings(facts.findings);
   const prompt = intentPrompt(read.spec.layers.kind);
-  const intent = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt);
+  const intent = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt, treeDigest(root));
   const digest = shortDigest(read.digest);
   const card: Card = glanceCard({
     state: state.state,

@@ -1,7 +1,7 @@
 import { canonicalJson, sha256Hex } from './canonical.js';
 import { FACTORY_STEPS, STEP_DEFINITIONS, type FactoryStep } from './steps.js';
 import { FACTORY_ACTIONS, STATE_INVARIANTS, type FactoryAction, type Invariant } from './state.js';
-import type { LayerModel } from './layers.js';
+import { DEPENDENCY_RULES, LAYER_IDS_BY_KIND, type LayerModel, type LayerModelKind } from './layers.js';
 import type { RepoContext } from './context.js';
 
 export interface SpecTransitionRule {
@@ -116,12 +116,12 @@ export function validateSpec(spec: FactorySpec): string[] {
   const problems: string[] = [];
   if (spec.schema !== 'pippy.spec/v1') problems.push('schema must be pippy.spec/v1');
 
-  const stepIds = spec.steps.map((step) => step.id);
+  const stepIds = spec.steps.map((step) => step?.id);
   if (stepIds.length !== FACTORY_STEPS.length || stepIds.some((id, index) => id !== FACTORY_STEPS[index])) {
     problems.push(`steps must be exactly ${FACTORY_STEPS.join(' -> ')}`);
   }
   for (const definition of STEP_DEFINITIONS) {
-    const step = spec.steps.find((candidate) => candidate.id === definition.id);
+    const step = spec.steps.find((candidate) => candidate?.id === definition.id);
     if (step?.title !== definition.title || step.purpose !== definition.purpose) {
       problems.push(`step ${definition.id} must keep its title and purpose`);
     }
@@ -136,8 +136,34 @@ export function validateSpec(spec: FactorySpec): string[] {
   if (invariants !== expectedInvariants) problems.push('invariants must match the engine');
 
   for (const rule of spec.transitions) {
-    if (!FACTORY_ACTIONS.includes(rule.action)) problems.push(`unknown action ${String(rule.action)}`);
+    if (!FACTORY_ACTIONS.includes(rule?.action)) problems.push(`unknown action ${String(rule?.action)}`);
   }
 
+  problems.push(...layerProblems(spec.layers));
+
+  return problems;
+}
+
+/** The locked layers keep the shape their kind demands, with no file in two layers. */
+function layerProblems(layers: LayerModel): string[] {
+  const problems: string[] = [];
+  const kind = layers?.kind as LayerModelKind | undefined;
+  const expected = kind !== undefined ? LAYER_IDS_BY_KIND[kind] : undefined;
+  if (kind === undefined || expected === undefined) return ['layers kind must be core-shell or clean-architecture'];
+  const ids = (layers.layers ?? []).map((layer) => layer?.id);
+  if (ids.length !== expected.length || ids.some((id, index) => id !== expected[index])) {
+    problems.push('layers must list exactly the layers of their kind');
+  }
+  if ((layers.layers ?? []).some((layer, index) => layer?.rank !== index)) {
+    problems.push('layers ranks must run in order from zero');
+  }
+  if (layers.dependencyRule !== DEPENDENCY_RULES[kind]) problems.push('layers dependency rule must match its kind');
+  const seen = new Set<string>();
+  for (const layer of layers.layers ?? []) {
+    for (const path of layer?.files ?? []) {
+      if (seen.has(path)) problems.push(`layers file ${path} sits in two layers`);
+      seen.add(path);
+    }
+  }
   return problems;
 }

@@ -22,6 +22,7 @@ import {
   readText,
   startStudioServer,
   STUDIO_DEFAULT_PORT,
+  treeDigest,
   writeJson,
   type StudioHandler,
   type StudioReply,
@@ -101,11 +102,12 @@ function loadStudioData(root: string): StudioData | { readonly error: string } {
   if ('error' in collected) return { error: collected.error };
 
   const prompt = intentPrompt(read.spec.layers.kind);
-  const intent = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt);
+  const intent = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt, treeDigest(root));
   const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: true });
   const moves = parseTrace(readText(paths.trace) ?? '') ?? [];
   const gates: AdvanceGates = {
     traceClear: checkRecordedTrace(root, read.spec).length === 0,
+    scanClear: collected.facts.verdict === 'clean',
     proofClear: proof.code === 0,
     intentClear: intent.confirmed,
   };

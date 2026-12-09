@@ -19,12 +19,14 @@ export { canonicalJson, sha256Hex, shortDigest } from './canonical.js';
 
 export { MCP_SERVER_NAME, PIPPY_VERSION } from './version.js';
 
-export { advanceNeedsIntent, advanceNeedsProof, decideAdvance } from './advance.js';
+export { advanceNeedsIntent, advanceNeedsProof, advanceNeedsScan, decideAdvance } from './advance.js';
 export type { AdvanceDecision, AdvanceGates } from './advance.js';
 
 export {
   MCP_ERRORS,
   MCP_INSTRUCTIONS,
+  MCP_MAX_RUNS,
+  MCP_MAX_STEPS,
   MCP_MODERN_VERSION,
   MCP_PROMPTS,
   MCP_PROTOCOL_VERSION,
@@ -66,10 +68,13 @@ export {
 export type { FactorySpec, LockVerification, SpecLock, SpecStep, SpecTransitionRule } from './spec.js';
 
 export {
+  DEPENDENCY_RULES,
+  LAYER_IDS_BY_KIND,
   detectLayers,
   languageCounts,
   layerById,
   layerOf,
+  layersWithLocked,
 } from './layers.js';
 export type { Layer, LayerId, LayerModel, LayerModelKind, SourceFile } from './layers.js';
 
@@ -114,6 +119,7 @@ export { scanImports } from './importStatements.js';
 export type { ImportStatement } from './importStatements.js';
 
 export { isCodeSpecifier, isRelativeSpecifier, resolveSpecifier } from './resolve.js';
+export type { PathAlias } from './resolve.js';
 
 export { checkBoundaries } from './boundaries.js';
 export { checkPurity, deterministicFiles } from './purity.js';
@@ -137,6 +143,7 @@ export {
   isTransitionRule,
   moveOf,
   parseTrace,
+  replayTrace,
   ruleMatchesMove,
   verifyTrace,
 } from './trace.js';

@@ -142,6 +142,27 @@ export function verifyTrace(
   transitions: readonly SpecTransitionRule[],
   saved: FactoryState | undefined,
 ): TraceViolation[] {
+  const replayed = replayMoves(moves);
+  const violations: TraceViolation[] = [...replayed.violations];
+  violations.push(...checkTrace(moves, transitions));
+
+  if (saved !== undefined && !statesEqual(replayed.state, saved)) {
+    violations.push({
+      index: -1,
+      rule: 'proof/trace',
+      reason: `saved state is at revision ${saved.revision} but the trace ends at revision ${replayed.state.revision}`,
+    });
+  }
+  return violations;
+}
+
+/** The state a recorded trace ends in, or undefined when any move does not replay. */
+export function replayTrace(moves: readonly TraceMove[]): FactoryState | undefined {
+  const replayed = replayMoves(moves);
+  return replayed.violations.length === 0 ? replayed.state : undefined;
+}
+
+function replayMoves(moves: readonly TraceMove[]): { state: FactoryState; violations: TraceViolation[] } {
   const violations: TraceViolation[] = [];
   let state = initialState();
 
@@ -177,14 +198,5 @@ export function verifyTrace(
     state = result.state;
   });
 
-  violations.push(...checkTrace(moves, transitions));
-
-  if (saved !== undefined && !statesEqual(state, saved)) {
-    violations.push({
-      index: -1,
-      rule: 'proof/trace',
-      reason: `saved state is at revision ${saved.revision} but the trace ends at revision ${state.revision}`,
-    });
-  }
-  return violations;
+  return { state, violations };
 }

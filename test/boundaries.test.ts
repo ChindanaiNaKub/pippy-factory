@@ -43,6 +43,46 @@ describe('dependency rule sensor', () => {
     assert.deepEqual(rulesOf(report.findings), ['boundary/import@app/domain/order.py:1']);
   });
 
+  it('blocks a formatter-split multiline import from Core to Shell', () => {
+    const report = scanOf({
+      'src/core/order.ts': ['import {', '  saveOrder,', "} from '../shell/store.js';", 'export const total = saveOrder;'].join('\n'),
+      'src/shell/store.ts': 'export const saveOrder = 1;\n',
+    });
+    assert.deepEqual(rulesOf(report.findings), ['boundary/import@src/core/order.ts:1']);
+  });
+
+  it('blocks a multiline import whose from clause sits on the next line', () => {
+    const report = scanOf({
+      'src/core/order.ts': ["import { saveOrder } from", "  '../shell/store.js';", 'export const total = saveOrder;'].join('\n'),
+      'src/shell/store.ts': 'export const saveOrder = 1;\n',
+    });
+    assert.deepEqual(rulesOf(report.findings), ['boundary/import@src/core/order.ts:1']);
+  });
+
+  it('blocks a multiline dynamic import from Core to Shell', () => {
+    const report = scanOf({
+      'src/core/order.ts': ['export const load = () => import(', "  '../shell/store.js'", ');'].join('\n'),
+      'src/shell/store.ts': 'export const saveOrder = 1;\n',
+    });
+    assert.deepEqual(rulesOf(report.findings), ['boundary/import@src/core/order.ts:1']);
+  });
+
+  it('blocks a bare root-relative specifier from Core to Shell', () => {
+    const report = scanOf({
+      'src/core/order.ts': ["import { saveOrder } from 'src/shell/store.js';", 'export const total = saveOrder;'].join('\n'),
+      'src/shell/store.ts': 'export const saveOrder = 1;\n',
+    });
+    assert.deepEqual(rulesOf(report.findings), ['boundary/import@src/core/order.ts:1']);
+  });
+
+  it('resolves a src-layout python import to its file', () => {
+    const report = scanOf({
+      'src/app/domain/order.py': ['import app.infra.db', '', 'def total():', '    return 1'].join('\n'),
+      'src/app/infra/db.py': ['POOL = 1'].join('\n'),
+    });
+    assert.deepEqual(rulesOf(report.findings), ['boundary/import@src/app/domain/order.py:1']);
+  });
+
   it('ignores a specifier it cannot resolve instead of guessing a layer', () => {
     const report = scanOf({
       'src/core/order.ts': ["import { z } from 'zod';", 'export const schema = z;'].join('\n'),

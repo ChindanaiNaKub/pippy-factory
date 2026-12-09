@@ -2,19 +2,13 @@ import { closeSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { extractImports, isCodeFile, languageOf, type Language, type SourceFile } from '../core/index.js';
 
+/** Tool and dependency folders, skipped wherever they appear. */
 export const SKIPPED_DIRECTORIES = new Set([
   '.git',
-  '.pippy',
   'node_modules',
-  'dist',
-  'build',
-  'out',
-  'coverage',
   '.venv',
   'venv',
   '__pycache__',
-  'target',
-  'vendor',
   '.opencode',
   '.next',
   '.nuxt',
@@ -22,6 +16,12 @@ export const SKIPPED_DIRECTORIES = new Set([
   '.idea',
   '.infinitary-artifacts',
 ]);
+
+/**
+ * Output folders, skipped only at the project root. A source folder named
+ * `build` deep in the tree is evidence, not output, so it stays scanned.
+ */
+export const ROOT_SKIPPED_DIRECTORIES = new Set(['.pippy', 'dist', 'build', 'out', 'coverage', 'target', 'vendor']);
 
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_FILES = 20_000;
@@ -93,7 +93,7 @@ function walkSources(
   let count = 0;
   let truncated = false;
 
-  const walk = (directory: string): void => {
+  const walk = (directory: string, depth = 0): void => {
     let entries: string[];
     try {
       entries = readdirSync(directory);
@@ -110,11 +110,11 @@ function walkSources(
         continue;
       }
       if (stats.isDirectory()) {
-        if (SKIPPED_DIRECTORIES.has(entry)) {
+        if (SKIPPED_DIRECTORIES.has(entry) || (depth === 0 && ROOT_SKIPPED_DIRECTORIES.has(entry))) {
           skippedDirectories.push(relative(root, path) || entry);
           continue;
         }
-        walk(path);
+        walk(path, depth + 1);
         continue;
       }
       if (!stats.isFile() || !isCodeFile(entry)) continue;

@@ -7,6 +7,7 @@ import {
   parseSpec,
   parseSpecLock,
   parseState,
+  validateSpec,
   verifySpecLock,
   type FactorySpec,
   type FactoryState,
@@ -51,6 +52,8 @@ export function readVerifiedSpec(paths: PippyPaths): SpecRead {
   if (spec === undefined) return { error: 'no readable .pippy/spec.json; run pippy init', code: 1 };
   const verification = verifySpecLock(spec, parseSpecLock(readJson(paths.lock)));
   if (!verification.ok) return { error: verification.reason, code: 2 };
+  const problems = validateSpec(spec);
+  if (problems.length > 0) return { error: `the spec weakens the factory: ${problems.join('; ')}`, code: 2 };
   return { spec, digest: hashSpec(spec) };
 }
 

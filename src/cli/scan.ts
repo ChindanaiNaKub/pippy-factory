@@ -1,11 +1,13 @@
 import {
   checkTamper,
   detectLayersOf,
+  layersWithLocked,
   mergeScopes,
   parseDiffEdits,
   parseUnifiedDiff,
   scanSources,
   scanVerdict,
+  sourceFileOf,
   wholeFiles,
   withinScope,
   type Finding,
@@ -13,7 +15,8 @@ import {
   type LayerModel,
   type ScanVerdict,
 } from '../core/index.js';
-import { readSourceTexts, readWorkingDiff } from '../shell/index.js';
+import { pippyPaths, readPathAliases, readSourceTexts, readWorkingDiff } from '../shell/index.js';
+import { readVerifiedSpec } from './project.js';
 
 export interface ScanRequest {
   readonly diff: boolean;
@@ -38,8 +41,13 @@ export type ScanCollection = { readonly facts: ScanFacts } | { readonly error: s
  */
 export function collectFindings(root: string, request: ScanRequest): ScanCollection {
   const { sources, unreadable, truncated } = readSourceTexts(root);
-  const layers = detectLayersOf(sources);
-  const report = scanSources(sources, layers);
+  // A verified locked spec pins the layer model; without one, detection is fresh.
+  const locked = readVerifiedSpec(pippyPaths(root));
+  const layers =
+    'error' in locked
+      ? detectLayersOf(sources)
+      : layersWithLocked(locked.spec.layers, sources.map((source) => sourceFileOf(source.path, source.content)));
+  const report = scanSources(sources, layers, readPathAliases(root));
   const evidence: GateEvidence = { count: sources.length, skipped: unreadable, capped: truncated };
 
   if (!request.diff && !request.staged && request.base === undefined) {

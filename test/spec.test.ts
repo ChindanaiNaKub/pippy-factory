@@ -78,6 +78,31 @@ describe('spec and lock', () => {
     assert.ok(problems.some((problem) => problem.includes('invariants')));
   });
 
+  it('refuses a spec whose layers were rewritten by hand', () => {
+    const spec = sampleSpec();
+    const rewritten: FactorySpec = {
+      ...spec,
+      layers: { ...spec.layers, dependencyRule: 'no rule at all' },
+    };
+    assert.ok(validateSpec(rewritten).some((problem) => problem.includes('layers')));
+
+    const duplicated: FactorySpec = {
+      ...spec,
+      layers: {
+        ...spec.layers,
+        layers: spec.layers.layers.map((layer, index) => (index === 0 ? layer : { ...layer, files: [...layer.files, 'src/core/state.ts'] })),
+      },
+    };
+    assert.ok(validateSpec(duplicated).some((problem) => problem.includes('layers')));
+  });
+
+  it('reports a malformed step instead of throwing', () => {
+    const spec = sampleSpec();
+    const malformed = { ...spec, steps: [null, ...spec.steps.slice(1)] } as unknown as FactorySpec;
+    const problems = validateSpec(malformed);
+    assert.ok(problems.length > 0);
+  });
+
   it('reads back only well-formed spec and lock documents', () => {
     const spec = sampleSpec();
     assert.equal(parseSpec(JSON.parse(JSON.stringify(spec)))?.project, 'fixture');

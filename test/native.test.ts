@@ -184,7 +184,14 @@ describe('native agent depth', () => {
     assert.deepEqual(report.agents.map((agent) => agent.id), [
       'claude', 'codex', 'opencode', 'cursor', 'gemini', 'copilot', 'git', 'agents',
     ]);
-    assert.ok(report.agents.every((agent) => agent.checks.every((check) => check.state === 'ok')));
+    assert.ok(
+      report.agents.every((agent) => agent.checks.every((check) => check.state === 'ok' || check.state === 'warn')),
+      'every check is ok, or a warn where the agent has no blocking hook',
+    );
+    for (const id of ['opencode', 'cursor', 'gemini', 'copilot']) {
+      const agent = report.agents.find((candidate) => candidate.id === id);
+      assert.ok(agent?.checks.some((check) => check.state === 'warn'), `${id} warns that it has no blocking hook`);
+    }
 
     rmSync(join(root, '.gemini', 'settings.json'), { force: true });
     // The files stay present so both agents are still detected, but their wiring is gone.

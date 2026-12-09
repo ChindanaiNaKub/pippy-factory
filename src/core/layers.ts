@@ -92,6 +92,16 @@ const LAYER_TEXT: Readonly<Record<LayerId, { name: string; responsibility: strin
   },
 };
 
+export const LAYER_IDS_BY_KIND: Readonly<Record<LayerModelKind, readonly LayerId[]>> = {
+  'core-shell': ['core', 'shell'],
+  'clean-architecture': ['entities', 'use-cases', 'interface-adapters', 'frameworks-drivers'],
+};
+
+export const DEPENDENCY_RULES: Readonly<Record<LayerModelKind, string>> = {
+  'core-shell': 'Core imports nothing outside core; Shell may import core and shell.',
+  'clean-architecture': 'A file may import only from its own layer or an inner one (rank lower or equal); inner layers never import outer.',
+};
+
 const INFRA_HINTS = /(^|\/)(infra(structure)?|db|database|http|server|migrations?|external|adapters?)(\/|$)/i;
 const DOMAIN_HINTS = /(^|\/)(domain|entities?|use-?cases?|application|interactors?)(\/|$)/i;
 
@@ -128,11 +138,36 @@ export function detectLayers(files: readonly SourceFile[]): LayerModel {
     kind,
     layers,
     signals: signals.length > 0 ? signals : ['small single-language project'],
-    dependencyRule:
-      kind === 'clean-architecture'
-        ? 'A file may import only from its own layer or an inner one (rank lower or equal); inner layers never import outer.'
-        : 'Core imports nothing outside core; Shell may import core and shell.',
+    dependencyRule: DEPENDENCY_RULES[kind],
   };
+}
+
+/**
+ * The locked model, applied to today's files. Assignments a person locked
+ * at Brief win over the segment heuristics, the locked kind never flips
+ * because a folder grew, and files added since Brief are classified by
+ * the locked kind. A locked model whose layer ids do not match its kind
+ * is ignored in favour of a fresh detection at that kind.
+ */
+export function layersWithLocked(locked: LayerModel, files: readonly SourceFile[]): LayerModel {
+  const paths = files.filter((file) => isCodeFile(file.path) && !isTestPath(file.path)).map((file) => file.path);
+  const fresh = locked.kind === 'clean-architecture' ? buildCleanLayers(paths) : buildCoreShellLayers(paths);
+  const expected = LAYER_IDS_BY_KIND[locked.kind];
+  const lockedIds = locked.layers.map((layer) => layer.id);
+  if (lockedIds.length !== expected.length || lockedIds.some((id, index) => id !== expected[index])) {
+    return { kind: locked.kind, layers: fresh, signals: locked.signals, dependencyRule: DEPENDENCY_RULES[locked.kind] };
+  }
+  const present = new Set(paths);
+  const assigned = new Map<string, LayerId>();
+  for (const layer of fresh) for (const path of layer.files) assigned.set(path, layer.id);
+  for (const layer of locked.layers) {
+    for (const path of layer.files) if (present.has(path)) assigned.set(path, layer.id);
+  }
+  const layers = locked.layers.map((layer) => ({
+    ...layer,
+    files: paths.filter((path) => assigned.get(path) === layer.id).sort(),
+  }));
+  return { kind: locked.kind, layers, signals: locked.signals, dependencyRule: DEPENDENCY_RULES[locked.kind] };
 }
 
 function buildCoreShellLayers(paths: readonly string[]): Layer[] {

@@ -7,6 +7,7 @@ import { detectLayers, type LayerModel, type SourceFile } from './layers.js';
 import { lexSource } from './lexer.js';
 import { checkPurity } from './purity.js';
 import { checkSlop } from './slop.js';
+import type { PathAlias } from './resolve.js';
 
 export interface ProjectSource {
   readonly path: string;
@@ -41,15 +42,15 @@ export function detectLayersOf(sources: readonly ProjectSource[]): LayerModel {
  * Every sensor in one pass over the same lexed sources. Pure: the caller reads
  * the files and hands in their text, so a scan can be replayed from a fixture.
  */
-export function scanSources(sources: readonly ProjectSource[], model: LayerModel): ScanReport {
+export function scanSources(sources: readonly ProjectSource[], model: LayerModel, aliases: readonly PathAlias[] = []): ScanReport {
   const lexed = sources.map((source) => lexSource(source.path, source.content));
   const findings = dedupeFindings(
     sortFindings([
-      ...checkBoundaries(lexed, model),
+      ...checkBoundaries(lexed, model, aliases),
       ...checkPurity(lexed, model),
       ...checkEscapes(lexed),
       ...checkCognitive(lexed),
-      ...checkSlop(lexed),
+      ...checkSlop(lexed, aliases),
     ]),
   );
   return { findings, counts: countFindings(findings), files: sources.length, layers: model };

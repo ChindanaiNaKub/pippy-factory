@@ -7,6 +7,8 @@ import {
   handleMcpMessage,
   invalidRequest,
   MCP_ERRORS,
+  MCP_MAX_RUNS,
+  MCP_MAX_STEPS,
   parseMcpLine,
   parseSpec,
   refusalReasons,
@@ -206,8 +208,8 @@ function checkTool(root: string): McpToolOutcome {
 
 function proveTool(root: string, args: Readonly<Record<string, unknown>>): McpToolOutcome {
   const seed = typeof args['seed'] === 'string' && args['seed'].length > 0 ? args['seed'] : DEFAULT_SEED;
-  const runs = positiveInt(args['runs']) ?? DEFAULT_RUNS;
-  const steps = positiveInt(args['steps']) ?? DEFAULT_STEPS;
+  const runs = Math.min(positiveInt(args['runs']) ?? DEFAULT_RUNS, MCP_MAX_RUNS);
+  const steps = Math.min(positiveInt(args['steps']) ?? DEFAULT_STEPS, MCP_MAX_STEPS);
   const outcome = prove(root, { seed, runs, steps, json: false });
   if (outcome.lines.length > 0) return { text: outcome.lines.join('\n') };
   return { text: outcome.errors.join('\n'), failed: outcome.code === 1 };

@@ -8,17 +8,24 @@ import { transition, type FactoryAction, type FactoryState } from './state.js';
 export interface AdvanceGates {
   /** The recorded trace reaches the saved state, or the project is fresh. */
   readonly traceClear: boolean;
+  /** The source scan is clean, so no blocking sensor stands in the change. */
+  readonly scanClear: boolean;
   readonly proofClear: boolean;
   readonly intentClear: boolean;
 }
 
 export type AdvanceDecision =
   | { readonly ok: true; readonly state: FactoryState }
-  | { readonly ok: false; readonly gate: 'trace' | 'proof' | 'intent' | 'engine'; readonly reason: string };
+  | { readonly ok: false; readonly gate: 'trace' | 'scan' | 'proof' | 'intent' | 'engine'; readonly reason: string };
 
 /** A gate read only when the action would otherwise move past it. */
 export function advanceNeedsProof(state: FactoryState, action: FactoryAction): boolean {
   return action === 'pass' && (state.step === 'prove' || state.step === 'ship');
+}
+
+/** Every pass claims the change is guarded, so every pass needs a clean scan. */
+export function advanceNeedsScan(action: FactoryAction): boolean {
+  return action === 'pass';
 }
 
 export function advanceNeedsIntent(state: FactoryState, action: FactoryAction): boolean {
@@ -39,6 +46,9 @@ export function decideAdvance(state: FactoryState, action: FactoryAction, gates:
       gate: 'trace',
       reason: 'the recorded trace does not reach the saved state, so the step stays put',
     };
+  }
+  if (advanceNeedsScan(action) && !gates.scanClear) {
+    return { ok: false, gate: 'scan', reason: 'scan did not pass' };
   }
   if (advanceNeedsProof(state, action) && !gates.proofClear) {
     return { ok: false, gate: 'proof', reason: 'prove did not pass, so the step stays put' };

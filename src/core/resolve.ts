@@ -9,6 +9,14 @@ export function isRelativeSpecifier(specifier: string): boolean {
   return specifier.startsWith('.');
 }
 
+/** One tsconfig `paths` mapping: a wildcard prefix rewritten to a project path. */
+export interface PathAlias {
+  readonly prefix: string;
+  readonly target: string;
+  /** Exact mappings match only the whole specifier; wildcard mappings match by prefix. */
+  readonly exact?: boolean;
+}
+
 export function isCodeSpecifier(specifier: string): boolean {
   const lower = specifier.toLowerCase();
   return !NON_CODE_EXTENSIONS.some((extension) => lower.endsWith(extension));
@@ -19,14 +27,19 @@ export function isCodeSpecifier(specifier: string): boolean {
  * matches it. Resolution is textual on purpose: the sensor runs before a
  * compiler and on repositories it does not build, so it must not need one.
  */
-export function resolveSpecifier(fromPath: string, specifier: string, known: ReadonlySet<string>): string | undefined {
-  for (const candidate of candidatePaths(fromPath, specifier)) {
+export function resolveSpecifier(
+  fromPath: string,
+  specifier: string,
+  known: ReadonlySet<string>,
+  aliases: readonly PathAlias[] = [],
+): string | undefined {
+  for (const candidate of candidatePaths(fromPath, specifier, aliases)) {
     if (known.has(candidate)) return candidate;
   }
   return undefined;
 }
 
-function candidatePaths(fromPath: string, specifier: string): string[] {
+function candidatePaths(fromPath: string, specifier: string, aliases: readonly PathAlias[]): string[] {
   const candidates: string[] = [];
   const push = (base: string): void => {
     const clean = posix.normalize(base);
@@ -61,9 +74,24 @@ function candidatePaths(fromPath: string, specifier: string): string[] {
     return candidates;
   }
 
-  // Python absolute imports and Rust module paths name a path from the project root.
-  push(specifier.replace(/\./g, '/'));
+  for (const alias of aliases) {
+    if (alias.exact === true) {
+      if (specifier === alias.prefix) push(alias.target);
+    } else if (specifier.startsWith(alias.prefix)) {
+      push(`${alias.target}${specifier.slice(alias.prefix.length)}`);
+    }
+  }
+
+  // Rust module paths name a path from the crate root.
   if (specifier.startsWith('crate::')) push(specifier.replace(/^crate::/, '').replace(/::/g, '/'));
   else if (specifier.includes('::')) push(specifier.replace(/::/g, '/'));
+  // A bare specifier with slashes is already a project path (tsconfig baseUrl style).
+  else if (specifier.includes('/')) push(specifier);
+  else {
+    // Python absolute imports: dotted names from the root, or from a src layout.
+    const dotted = specifier.replace(/\./g, '/');
+    push(dotted);
+    push(`src/${dotted}`);
+  }
   return candidates;
 }

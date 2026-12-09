@@ -6,7 +6,7 @@ import { gitHooksDirectory } from '../shell/index.js';
 import { CLAUDE_IMPORT, detectAgents, type AgentId } from './adapters.js';
 import { LAUNCHER_PATH, MARKER } from './launcher.js';
 
-export type CheckState = 'ok' | 'missing' | 'stale';
+export type CheckState = 'ok' | 'missing' | 'stale' | 'warn';
 
 export interface DoctorCheck {
   readonly name: string;
@@ -50,40 +50,53 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
   for (const id of detectAgents(root, pathEnv)) {
     const checks: DoctorCheck[] = [];
     switch (id) {
-      case 'claude':
+      case 'claude': {
         checks.push(mcpCheck(jsonServer(join(root, '.mcp.json'), ['mcpServers', 'pippy']), handshake));
-        checks.push(hookCheck(jsonHook(join(root, '.claude', 'settings.json'), 'claude')));
+        const entry = jsonHook(join(root, '.claude', 'settings.json'), 'claude');
+        checks.push(hookCheck(entry));
+        if (entry.present && entry.launcher) checks.push(canaryCheck(root, 'claude'));
         checks.push(guideCheck(guide));
         checks.push(claudeImportCheck(root));
         break;
-      case 'codex':
+      }
+      case 'codex': {
         checks.push(mcpCheck(tomlServer(join(root, '.codex', 'config.toml'))));
-        checks.push(hookCheck(codexHooks(root)));
+        const entry = codexHooks(root);
+        checks.push(hookCheck(entry));
+        if (entry.present && entry.launcher) checks.push(canaryCheck(root, 'codex'));
         checks.push(guideCheck(guide));
         break;
+      }
       case 'opencode':
         checks.push(mcpCheck(jsonServer(join(root, 'opencode.json'), ['mcp', 'servers', 'pippy'])));
         checks.push(ownedFileCheck(join(root, '.opencode', 'plugins', 'pippy-factory.ts'), 'plugin'));
+        checks.push(noHookCheck('plugin injects context only; no blocking hook'));
         checks.push(guideCheck(guide));
         break;
       case 'cursor':
         checks.push(mcpCheck(jsonServer(join(root, '.cursor', 'mcp.json'), ['mcpServers', 'pippy'])));
         checks.push(ownedFileCheck(join(root, '.cursor', 'rules', 'pippy.mdc'), 'rule'));
+        checks.push(noHookCheck('no lifecycle hook; MCP and rules only'));
         checks.push(guideCheck(guide));
         break;
       case 'gemini':
         checks.push(mcpCheck(jsonServer(join(root, '.gemini', 'settings.json'), ['mcpServers', 'pippy'])));
         checks.push(geminiContextCheck(root));
+        checks.push(noHookCheck('no lifecycle hook; MCP and rules only'));
         checks.push(guideCheck(guide));
         break;
       case 'copilot':
         checks.push(mcpCheck(jsonServer(join(root, '.mcp.json'), ['mcpServers', 'pippy'])));
         checks.push(copilotInstructionsCheck(root));
+        checks.push(noHookCheck('no lifecycle hook; MCP and rules only'));
         checks.push(guideCheck(guide));
         break;
-      case 'git':
-        checks.push(hookCheck(gitHookState(root)));
+      case 'git': {
+        const entry = gitHookState(root);
+        checks.push(hookCheck(entry));
+        if (entry.present && entry.launcher) checks.push(canaryCheck(root, 'git'));
         break;
+      }
       case 'agents':
         checks.push(guideCheck(guide));
         break;
@@ -96,13 +109,17 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
     agents.push({ id, checks, ...(fix === undefined ? {} : { fix }) });
   }
 
-  const ok = launcher === 'ok' && handshake && guide === 'ok' && agents.every((agent) => agent.checks.every((check) => check.state === 'ok'));
+  const ok =
+    launcher === 'ok' &&
+    handshake &&
+    guide === 'ok' &&
+    agents.every((agent) => agent.checks.every((check) => check.state === 'ok' || check.state === 'warn'));
   return { launcher, handshake, guide, agents, ok };
 }
 
 /** The human line: one line per agent, then the fix command where an adapter has one. */
 export function describeDoctor(report: DoctorReport): string[] {
-  const bad = report.agents.filter((agent) => agent.checks.some((check) => check.state !== 'ok')).length;
+  const bad = report.agents.filter((agent) => agent.checks.some((check) => check.state === 'missing' || check.state === 'stale')).length;
   const head = report.handshake
     ? `pippy doctor · guide ${report.guide} · ${report.agents.length} agents · ${bad} need attention`
     : `pippy doctor · launcher ${report.launcher} · handshake failed · run pippy adapters`;
@@ -142,6 +159,28 @@ function mcpCheck(entry: Entry, handshake = true): DoctorCheck {
 function hookCheck(entry: Entry): DoctorCheck {
   if (!entry.present) return { name: 'hooks', state: 'missing', detail: 'no pippy hook' };
   return entry.launcher ? { name: 'hooks', state: 'ok' } : { name: 'hooks', state: 'stale', detail: 'the hook points at a fixed CLI path' };
+}
+
+/** An agent with no pippy lifecycle hook is covered on demand, never silently. */
+function noHookCheck(detail: string): DoctorCheck {
+  return { name: 'hooks', state: 'warn', detail, fixable: false };
+}
+
+/**
+ * Runs the wired hook handler once against this tree. Exit 0 or 2 both prove
+ * the handler answered; a crash notice or any other exit proves it did not.
+ */
+function canaryCheck(root: string, agent: string): DoctorCheck {
+  const result = spawnSync(process.execPath, [join(root, LAUNCHER_PATH), 'hook', agent], {
+    cwd: root,
+    input: `${JSON.stringify({ hook_event_name: 'PostToolUse', cwd: root })}\n`,
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
+  const answered = (result.status === 0 || result.status === 2) && !result.stderr.includes('pippy hook could not run');
+  return answered
+    ? { name: 'canary', state: 'ok', detail: 'handler answers' }
+    : { name: 'canary', state: 'stale', detail: 'the hook handler did not answer' };
 }
 
 function guideCheck(state: CheckState): DoctorCheck {

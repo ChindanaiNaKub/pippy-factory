@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import type { CargoManifest, GoManifest, ManifestFacts, PackageManifest, PythonManifest } from '../core/index.js';
+import type { CargoManifest, GoManifest, ManifestFacts, PackageManifest, PathAlias, PythonManifest } from '../core/index.js';
 
 const MANIFESTS = ['package.json', 'pyproject.toml', 'go.mod', 'Cargo.toml'] as const;
 
@@ -37,6 +37,71 @@ export function readManifests(root: string): ManifestFacts {
     ...(goModText !== undefined ? { goMod: parseGoMod(goModText) } : {}),
     ...(cargoText !== undefined ? { cargoToml: parseCargo(cargoText) } : {}),
   };
+}
+
+/**
+ * The root tsconfig `paths` and `baseUrl` mappings, read as data for the
+ * resolver. `extends` chains are not followed; a missing or unreadable
+ * tsconfig simply means bare specifiers keep their older meaning.
+ */
+export function readPathAliases(root: string): readonly PathAlias[] {
+  const path = join(root, 'tsconfig.json');
+  if (!existsSync(path) || !statSync(path).isFile()) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(stripJsonComments(readFileSync(path, 'utf8'))) as unknown;
+  } catch {
+    return [];
+  }
+  const options = (value as Record<string, unknown>)?.['compilerOptions'] as Record<string, unknown> | undefined;
+  if (typeof options !== 'object' || options === null) return [];
+  const aliases: PathAlias[] = [];
+  const paths = options['paths'];
+  if (typeof paths === 'object' && paths !== null) {
+    for (const [pattern, targets] of Object.entries(paths)) {
+      if (!Array.isArray(targets) || typeof targets[0] !== 'string') continue;
+      if (pattern.endsWith('/*') && targets[0].endsWith('/*')) {
+        aliases.push({ prefix: pattern.slice(0, -1), target: targets[0].slice(0, -1) });
+      } else if (!pattern.includes('*')) {
+        aliases.push({ prefix: pattern, target: targets[0], exact: true });
+      }
+    }
+  }
+  const baseUrl = options['baseUrl'];
+  const usableBaseUrl = typeof baseUrl === 'string' && !['', '.', './'].includes(baseUrl);
+  if (usableBaseUrl) {
+    aliases.push({ prefix: '', target: `${baseUrl.replace(/^\.\//, '').replace(/\/$/, '')}/` });
+  }
+  return aliases;
+}
+
+/** Removes line and block comments outside strings, plus trailing commas, so JSONC parses. */
+function stripJsonComments(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index] as string;
+    if (inString) {
+      out += char;
+      if (char === '\\') out += text[++index] ?? '';
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      out += char;
+    } else if (char === '/' && text[index + 1] === '/') {
+      while (index < text.length && text[index] !== '\n') index += 1;
+      out += '\n';
+    } else if (char === '/' && text[index + 1] === '*') {
+      index += 2;
+      while (index < text.length && !(text[index] === '*' && text[index + 1] === '/')) index += 1;
+      index += 1;
+    } else {
+      out += char;
+    }
+  }
+  return out.replace(/,(\s*[}\]])/g, '$1');
 }
 
 function parsePackageJson(text: string): PackageManifest {
