@@ -49,6 +49,14 @@ a gate, and a change that deletes a test file or removes assertions from one. A 
 a project adds for the first time is not tampering: there is no earlier locked
 version to weaken.
 
+`pippy prove --mutants` goes one step further: it breaks one core line at a
+time in a throwaway copy and re-runs the locked test command. A mutant the
+suite misses "survives" and blocks the proof, because a test that stays green
+with the behavior broken asserts nothing about that behavior. Mutants whose
+target text is absent in a project are skipped and reported, never counted as
+kills. Green tests alone do not prove correct behavior; a survived mutant is
+the proof that nobody is watching it.
+
 The factory itself is held to the same facts. Before every `pippy step` action the
 saved state must be the state the recorded trace ends in, and passing **Prove** or
 **Ship** runs the whole proof, so an edited `.pippy/state.json` cannot skip a gate.
@@ -59,6 +67,7 @@ pippy prove [options]    simulate, check every transition and the recorded trace
   --seed <seed>            the seed to run (default pippy); a failing seed replays
   --runs <n>               how many seeds to try (default 8)
   --steps <n>              how many actions in one run (default 64)
+  --mutants                break core lines in a copy and require the test command to fail
   --json                   the full proof, for an agent
 ```
 

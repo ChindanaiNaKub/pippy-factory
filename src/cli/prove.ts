@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import {
   checkTamper,
   hashSpec,
@@ -21,10 +22,11 @@ import {
   type FactoryState,
   type Finding,
   type GateProofReport,
+  type MutantOutcome,
   type SimulationReport,
   type TraceViolation,
 } from '../core/index.js';
-import { pippyPaths, readJson, readText, readWorkingDiff, treeDigest, writeJson } from '../shell/index.js';
+import { pippyPaths, readJson, readText, readWorkingDiff, runMutants, treeDigest, writeJson } from '../shell/index.js';
 import { collectFindings } from './scan.js';
 
 export const DEFAULT_SEED = 'pippy';
@@ -38,6 +40,8 @@ export interface ProveOptions {
   readonly json: boolean;
   /** Run the locked native commands; hosts that only need the simulation pass false. */
   readonly native?: boolean;
+  /** Break core lines in a copy and require the locked test command to fail. */
+  readonly mutants?: boolean;
 }
 
 export interface ProofOutcome {
@@ -75,6 +79,8 @@ interface Proof {
   readonly scan: readonly Finding[];
   readonly scanRefused: readonly string[];
   readonly native: NativeOutcome;
+  readonly mutants: readonly MutantOutcome[];
+  readonly mutantBlockers: readonly string[];
 }
 
 interface NativeResult {
@@ -108,7 +114,8 @@ export function prove(root: string, options: ProveOptions): ProofOutcome {
       ? [collected.error]
       : [...refusalReasons(collected.facts.evidence)];
   const native = options.native === false ? { results: [], blockers: [] } : runNativeCommands(root, spec, digest);
-  const proof: Proof = { spec, digest, report, trace, tamper, proofs, scan, scanRefused, native };
+  const mutants = mutantGate(root, spec, options);
+  const proof: Proof = { spec, digest, report, trace, tamper, proofs, scan, scanRefused, native, mutants: mutants.outcomes, mutantBlockers: mutants.blockers };
   const errors = blockersOf(proof);
 
   if (options.json) {
@@ -192,6 +199,34 @@ function checkWorkingDiff(root: string): Finding[] {
   return checkTamper(parseDiffEdits(working.text));
 }
 
+interface MutantGate {
+  readonly outcomes: readonly MutantOutcome[];
+  readonly blockers: readonly string[];
+}
+
+/**
+ * A survivor is a behavior no test is watching: the break landed and the
+ * locked test command stayed green. Unapplied mutants skip, so projects
+ * without the built-in target files are never blocked by absence.
+ */
+function mutantGate(root: string, spec: FactorySpec, options: ProveOptions): MutantGate {
+  if (options.mutants !== true) return { outcomes: [], blockers: [] };
+  const test = spec.context.commands.find((command) => command.id === 'test');
+  if (test === undefined) return { outcomes: [], blockers: ['mutants · no locked test command in the spec; run pippy init after adding a test script'] };
+  const outcomes = runMutants(root, test.command);
+  const blockers = outcomes
+    .filter((outcome) => outcome.applied && !outcome.killed)
+    .map((outcome) => `mutant survived · ${outcome.id} · the test command stayed green with that break in place`);
+  return { outcomes, blockers };
+}
+
+function mutantSummary(proof: Proof): string {
+  const applied = proof.mutants.filter((outcome) => outcome.applied);
+  const killed = applied.filter((outcome) => outcome.killed).length;
+  const skipped = proof.mutants.length - applied.length;
+  return `  mutants · ${killed}/${applied.length} killed · ${applied.length - killed} survived · ${skipped} skipped`;
+}
+
 function blockersOf(proof: Proof): string[] {
   const reasons: string[] = [];
   for (const violation of proof.report.violations) {
@@ -209,6 +244,7 @@ function blockersOf(proof: Proof): string[] {
     reasons.push(`${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
   }
   reasons.push(...proof.native.blockers);
+  reasons.push(...proof.mutantBlockers);
   for (const gate of proof.proofs) {
     for (const failure of proofFailures(gate)) reasons.push(`red proof · ${gate.gate} · ${failure}`);
   }
@@ -243,7 +279,10 @@ function linesOf(proof: Proof, options: ProveOptions): string[] {
 
   const rules = `  rules proven · ${proofSummary(proof.proofs)}`;
   if (verdict === 'pass') {
-    return [head, rules, `  seed '${report.seed}' · replay with pippy prove --seed ${report.seed}`];
+    const lines = [head, rules];
+    if (proof.mutants.length > 0) lines.push(mutantSummary(proof));
+    lines.push(`  seed '${report.seed}' · replay with pippy prove --seed ${report.seed}`);
+    return lines;
   }
 
   const lines = [head, rules];
@@ -283,6 +322,7 @@ function payloadOf(proof: Proof, options: ProveOptions): unknown {
     tamper: proof.tamper,
     scan: { blocking: proof.scan.length, findings: proof.scan },
     native: { commands: proof.native.results.map((result) => result.id), results: proof.native.results },
+    mutants: proof.mutants,
   };
 }
 
@@ -304,7 +344,10 @@ function runNativeCommands(root: string, spec: FactorySpec, digest: string): Nat
   // A native command on this very tree may itself call prove here; that
   // nested prove must not recurse. Proves of other trees still run native.
   if (process.env['PIPPY_NATIVE_TREE'] === tree) return { results: [], blockers: [] };
-  const signature = commands.map((command) => `${command.id}=${command.command}`).join('\n');
+  // The locked command is `npm test`; its script body lives in package.json and can
+  // change without the tree digest noticing, so the body is part of the cache key.
+  const bodies = scriptBodies(root, commands);
+  const signature = [...commands.map((command) => `${command.id}=${command.command}`), ...bodies].join('\n');
   const cached = parseNativeCache(readJson(paths.native));
   const cacheHit = cached !== undefined && cached.tree === tree && cached.spec === digest && cached.signature === signature;
   if (cacheHit) return { results: cached.results, blockers: nativeBlockers(cached.results) };
@@ -334,6 +377,12 @@ function runNativeCommands(root: string, spec: FactorySpec, digest: string): Nat
   } catch {
     return { results, blockers: nativeBlockers(results) };
   }
+}
+
+/** The current script body behind each locked `npm <id>` command, one line per command. */
+function scriptBodies(root: string, commands: readonly { readonly id: string }[]): readonly string[] {
+  const pkg = readJson(join(root, 'package.json')) as { readonly scripts?: Readonly<Record<string, string>> } | undefined;
+  return commands.map((command) => `${command.id} body=${pkg?.scripts?.[command.id] ?? ''}`);
 }
 
 function nativeBlockers(results: readonly NativeResult[]): string[] {

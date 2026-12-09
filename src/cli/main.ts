@@ -71,6 +71,7 @@ commands:
   --seed <seed>           the seed to run (default ${DEFAULT_SEED}); a failing seed replays exactly
   --runs <n>              how many seeds to try (default ${DEFAULT_RUNS})
   --steps <n>             how many actions in one run (default ${DEFAULT_STEPS})
+  --mutants               break core lines in a copy and require the test command to fail
   studio [--port <n>]   serve the read-only local page at 127.0.0.1:${STUDIO_DEFAULT_PORT}
   --open                  try to open that address in a browser
   --json                  print the address as JSON
@@ -103,6 +104,7 @@ interface CliOptions {
   readonly interval: string | null | undefined;
   readonly port: string | null | undefined;
   readonly open: boolean;
+  readonly mutants: boolean;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -199,6 +201,7 @@ function parseOptions(args: readonly string[]): CliOptions {
     interval: valueOf(args, '--interval'),
     port: valueOf(args, '--port'),
     open: args.includes('--open'),
+    mutants: args.includes('--mutants'),
   };
 }
 
@@ -235,7 +238,7 @@ function proveRequest(options: CliOptions): ProveOptions | { readonly error: str
   const steps = wholeNumber(options.steps, DEFAULT_STEPS);
   if (steps === undefined) return { error: `--steps must be a whole number above zero, not '${options.steps ?? ''}'` };
 
-  return { seed: options.seed ?? DEFAULT_SEED, runs, steps, json: options.json };
+  return { seed: options.seed ?? DEFAULT_SEED, runs, steps, json: options.json, mutants: options.mutants };
 }
 
 function proveCommand(root: string, options: CliOptions): number {

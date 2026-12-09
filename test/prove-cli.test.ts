@@ -75,6 +75,19 @@ describe('pippy prove end to end', () => {
     assert.equal(readFileSync(join(root, 'runs.txt'), 'utf8'), 'x\n');
   });
 
+  it('re-runs the native command when its script body changes', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'native-body', scripts: { test: 'node -e "process.exit(3)"' } }),
+      'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
+      'test/order.test.ts': 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n',
+    });
+    assert.equal(run(root, 'init').status, 0);
+    assert.equal(run(root, 'prove').status, 2);
+
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'native-body', scripts: { test: 'node -e ""' } }));
+    assert.equal(run(root, 'prove').status, 0);
+  });
+
   it('refuses a seed, run count or step count it cannot mean', () => {
     const root = briefed('arguments');
 

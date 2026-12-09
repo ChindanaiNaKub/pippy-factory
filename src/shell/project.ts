@@ -40,22 +40,23 @@ export function readManifests(root: string): ManifestFacts {
 }
 
 /**
- * The root tsconfig `paths` and `baseUrl` mappings, read as data for the
- * resolver. `extends` chains are not followed; a missing or unreadable
- * tsconfig simply means bare specifiers keep their older meaning.
+ * The root tsconfig `paths` and `baseUrl` mappings, plus the package
+ * `imports` subpath mappings, read as data for the resolver. `extends`
+ * chains are not followed; a missing or unreadable config simply means
+ * bare specifiers keep their older meaning.
  */
 export function readPathAliases(root: string): readonly PathAlias[] {
+  const aliases: PathAlias[] = [...packageImportAliases(root)];
   const path = join(root, 'tsconfig.json');
-  if (!existsSync(path) || !statSync(path).isFile()) return [];
+  if (!existsSync(path) || !statSync(path).isFile()) return aliases;
   let value: unknown;
   try {
     value = JSON.parse(stripJsonComments(readFileSync(path, 'utf8'))) as unknown;
   } catch {
-    return [];
+    return aliases;
   }
   const options = (value as Record<string, unknown>)?.['compilerOptions'] as Record<string, unknown> | undefined;
-  if (typeof options !== 'object' || options === null) return [];
-  const aliases: PathAlias[] = [];
+  if (typeof options !== 'object' || options === null) return aliases;
   const paths = options['paths'];
   if (typeof paths === 'object' && paths !== null) {
     for (const [pattern, targets] of Object.entries(paths)) {
@@ -71,6 +72,48 @@ export function readPathAliases(root: string): readonly PathAlias[] {
   const usableBaseUrl = typeof baseUrl === 'string' && !['', '.', './'].includes(baseUrl);
   if (usableBaseUrl) {
     aliases.push({ prefix: '', target: `${baseUrl.replace(/^\.\//, '').replace(/\/$/, '')}/` });
+  }
+  return aliases;
+}
+
+/** First string leaf of a package `imports` target, preferring the `default` condition. */
+function importTarget(value: unknown): string | undefined {
+  const queue: unknown[] = [value];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (typeof current === 'string') return current;
+    if (Array.isArray(current)) queue.push(...current);
+    else if (typeof current === 'object' && current !== null) {
+      const entries = Object.entries(current);
+      const ordered = [...entries.filter(([key]) => key === 'default'), ...entries.filter(([key]) => key !== 'default')];
+      queue.push(...ordered.map(([, leaf]) => leaf));
+    }
+  }
+  return undefined;
+}
+
+/** Node subpath `imports` (`#shell/*` → `./src/shell/*`) as resolver aliases, so a Core file cannot hide a Shell dependency behind one. */
+function packageImportAliases(root: string): PathAlias[] {
+  const path = join(root, 'package.json');
+  if (!existsSync(path) || !statSync(path).isFile()) return [];
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+  } catch {
+    return [];
+  }
+  const imports = (value as Record<string, unknown>)?.['imports'];
+  if (typeof imports !== 'object' || imports === null) return [];
+  const aliases: PathAlias[] = [];
+  for (const [pattern, target] of Object.entries(imports)) {
+    const leaf = importTarget(target);
+    if (leaf === undefined || !leaf.startsWith('./')) continue;
+    const clean = leaf.slice(2);
+    if (pattern.endsWith('/*') && clean.includes('*')) {
+      aliases.push({ prefix: pattern.slice(0, -1), target: clean.slice(0, clean.indexOf('*')) });
+    } else if (!pattern.includes('*') && !clean.includes('*')) {
+      aliases.push({ prefix: pattern, target: clean, exact: true });
+    }
   }
   return aliases;
 }

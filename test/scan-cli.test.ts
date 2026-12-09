@@ -62,6 +62,22 @@ describe('pippy scan end to end', () => {
     assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
   });
 
+  it('resolves a package imports alias to the file it names', () => {
+    const root = repo({
+      'package.json': JSON.stringify({
+        name: 'fixture',
+        scripts: { test: 'node --test' },
+        imports: { '#shell/*': './src/shell/*.ts', '#exact': { node: './src/shell/store.ts' } },
+      }),
+      'src/core/order.ts': ["import { saveOrder } from '#shell/store.js';", 'export const total = saveOrder;'].join('\n'),
+      'src/shell/store.ts': 'export const saveOrder = 1;\n',
+    });
+
+    const result = run(root, 'scan');
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
+  });
+
   it('refuses a project with no readable sources instead of calling it clean', () => {
     const root = repo({ 'package.json': JSON.stringify({ name: 'empty', scripts: {} }) });
 
