@@ -26,6 +26,24 @@ export const BUILTIN_MUTANTS: readonly Mutant[] = [
   { id: 'state/revision-floor', file: 'src/core/state.ts', find: 'state.revision < 0', replace: 'state.revision < -999' },
 ];
 
+/** One config entry is a mutant only when all four fields are non-empty strings. */
+function isMutantEntry(value: unknown): value is Mutant {
+  if (typeof value !== 'object' || value === null) return false;
+  const entry = value as Record<string, unknown>;
+  return [entry['id'], entry['file'], entry['find'], entry['replace']].every((field) => typeof field === 'string' && field.length > 0);
+}
+
+/** A project's own mutants from parsed JSON, or undefined when the shape is wrong. First entry wins per id. */
+export function parseMutantConfig(value: unknown): readonly Mutant[] | undefined {
+  if (!Array.isArray(value) || !value.every((entry) => isMutantEntry(entry))) return undefined;
+  const seen = new Set<string>();
+  return value.filter((entry) => {
+    if (seen.has(entry.id)) return false;
+    seen.add(entry.id);
+    return true;
+  });
+}
+
 /** The text with the one occurrence swapped, or undefined when the swap is not exact. */
 export function applyMutant(text: string, mutant: Mutant): string | undefined {
   const first = text.indexOf(mutant.find);

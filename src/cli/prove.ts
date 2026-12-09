@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  BUILTIN_MUTANTS,
   checkTamper,
   hashSpec,
   initialState,
   parseDiffEdits,
+  parseMutantConfig,
   parseSpec,
   parseSpecLock,
   parseState,
@@ -22,6 +25,7 @@ import {
   type FactoryState,
   type Finding,
   type GateProofReport,
+  type Mutant,
   type MutantOutcome,
   type SimulationReport,
   type TraceViolation,
@@ -209,11 +213,25 @@ interface MutantGate {
  * locked test command stayed green. Unapplied mutants skip, so projects
  * without the built-in target files are never blocked by absence.
  */
+/** The project's own mutants merged ahead of the built-ins, or one blocker when the config shape is wrong. */
+function mutantList(root: string): { readonly mutants: readonly Mutant[]; readonly blockers: readonly string[] } {
+  const path = join(root, '.pippy', 'mutants.json');
+  if (!existsSync(path)) return { mutants: BUILTIN_MUTANTS, blockers: [] };
+  const custom = parseMutantConfig(readJson(path));
+  if (custom === undefined) {
+    return { mutants: [], blockers: ['mutants · .pippy/mutants.json must be a JSON array of {id, file, find, replace}; fix it or remove it'] };
+  }
+  const customIds = new Set(custom.map((mutant) => mutant.id));
+  return { mutants: [...custom, ...BUILTIN_MUTANTS.filter((mutant) => !customIds.has(mutant.id))], blockers: [] };
+}
+
 function mutantGate(root: string, spec: FactorySpec, options: ProveOptions): MutantGate {
   if (options.mutants === false) return { outcomes: [], blockers: [] };
   const test = spec.context.commands.find((command) => command.id === 'test');
   if (test === undefined) return { outcomes: [], blockers: ['mutants · no locked test command in the spec; run pippy init after adding a test script'] };
-  const outcomes = runMutants(root, test.command);
+  const list = mutantList(root);
+  if (list.blockers.length > 0) return { outcomes: [], blockers: list.blockers };
+  const outcomes = runMutants(root, test.command, list.mutants);
   const blockers = outcomes
     .filter((outcome) => outcome.applied && !outcome.killed)
     .map((outcome) => `mutant survived · ${outcome.id} · the test command stayed green with that break in place`);

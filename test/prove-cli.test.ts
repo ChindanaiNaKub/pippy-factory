@@ -88,6 +88,23 @@ describe('pippy prove end to end', () => {
     assert.equal(run(root, 'prove').status, 0);
   });
 
+  it('blocks prove when a project mutant survives its test suite', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'mutant-proj', scripts: { test: 'node --test' } }),
+      'src/core/item.mjs': 'export const atMost = (a, b) => a <= b;\n',
+      'test/check.test.mjs': "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { atMost } from '../src/core/item.mjs';\ntest('far case only', () => { assert.equal(atMost(2, 1), false); });\n",
+    });
+    assert.equal(run(root, 'init').status, 0);
+    writeFileSync(
+      join(root, '.pippy', 'mutants.json'),
+      JSON.stringify([{ id: 'mine/le', file: 'src/core/item.mjs', find: 'a <= b', replace: 'a < b' }]),
+    );
+
+    const proved = run(root, 'prove');
+    assert.equal(proved.status, 2, proved.stdout);
+    assert.match(proved.stdout, /mutant survived · mine\/le/);
+  });
+
   it('refuses a seed, run count or step count it cannot mean', () => {
     const root = briefed('arguments');
 

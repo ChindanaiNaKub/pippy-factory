@@ -55,7 +55,16 @@ suite misses "survives" and blocks the proof, because a test that stays green
 with the behavior broken asserts nothing about that behavior. Mutants whose
 target text is absent in a project are skipped and reported, never counted as
 kills. Green tests alone do not prove correct behavior; a survived mutant is
-the proof that nobody is watching it.
+the proof that nobody is watching it. A project names its own breaks in
+`.pippy/mutants.json`, a JSON array of `{id, file, find, replace}` entries,
+which run ahead of the built-in mutants for the factory's own core rules:
+
+```
+[{ "id": "tax/rounding", "file": "src/core/invoice.ts",
+   "find": "+ 5_000n", "replace": "+ 0n" }]
+```
+
+A malformed `mutants.json` blocks prove instead of being ignored.
 
 The factory itself is held to the same facts. Before every `pippy step` action the
 saved state must be the state the recorded trace ends in, and passing **Prove** or

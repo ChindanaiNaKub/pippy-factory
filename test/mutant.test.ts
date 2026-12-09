@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { applyMutant, BUILTIN_MUTANTS, type Mutant } from '../src/core/index.js';
+import { applyMutant, BUILTIN_MUTANTS, parseMutantConfig, type Mutant } from '../src/core/index.js';
 import { runMutants } from '../src/shell/index.js';
 
 const roots: string[] = [];
@@ -23,6 +23,14 @@ describe('mutant gate', () => {
     assert.equal(applyMutant('const f = (a, b) => a <= b;', LE), 'const f = (a, b) => a < b;');
     assert.equal(applyMutant('const f = (a, b) => a >= b;', LE), undefined);
     assert.equal(applyMutant('a <= b && a <= b', LE), undefined);
+  });
+
+  it('parses a project mutant config and rejects wrong shapes', () => {
+    assert.deepEqual(parseMutantConfig([LE, LE]), [LE]);
+    assert.equal(parseMutantConfig({ id: 'x' }), undefined);
+    assert.equal(parseMutantConfig([{ id: 'x' }]), undefined);
+    assert.equal(parseMutantConfig([{ ...LE, find: '' }]), undefined);
+    assert.equal(parseMutantConfig('nope'), undefined);
   });
 
   it('ships built-in mutants for the factory core rules', () => {

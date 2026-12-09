@@ -174,7 +174,7 @@ export type {
   ScanVerdict,
 } from './gate.js';
 
-export { BUILTIN_MUTANTS, applyMutant } from './mutant.js';
+export { BUILTIN_MUTANTS, applyMutant, parseMutantConfig } from './mutant.js';
 export type { Mutant, MutantOutcome } from './mutant.js';
 
 export { PROVER_GATE, SOURCE_GATE, TAMPER_GATE, pippyProofs } from './proofs.js';
