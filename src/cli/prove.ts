@@ -7,6 +7,7 @@ import {
   parseSpecLock,
   parseState,
   parseTrace,
+  pippyProofs,
   shortDigest,
   simulate,
   statesEqual,
@@ -15,6 +16,7 @@ import {
   verifyTrace,
   type FactorySpec,
   type Finding,
+  type GateProofReport,
   type SimulationReport,
   type TraceViolation,
 } from '../core/index.js';
@@ -61,6 +63,7 @@ interface Proof {
   readonly report: SimulationReport;
   readonly trace: readonly TraceViolation[];
   readonly tamper: readonly Finding[];
+  readonly proofs: readonly GateProofReport[];
 }
 
 export function prove(root: string, options: ProveOptions): ProofOutcome {
@@ -72,7 +75,10 @@ export function prove(root: string, options: ProveOptions): ProofOutcome {
   const report = simulate(spec, { seed: options.seed, runs: options.runs, steps: options.steps });
   const trace = checkRecordedTrace(root, spec);
   const tamper = checkWorkingDiff(root);
-  const proof: Proof = { spec, digest, report, trace, tamper };
+  // The planted rules are independent of this project: a user can run them here
+  // and see a blind sensor fail even when its own repository has no violation.
+  const proofs = pippyProofs();
+  const proof: Proof = { spec, digest, report, trace, tamper, proofs };
   const errors = blockersOf(proof);
 
   if (options.json) {
@@ -147,7 +153,25 @@ function blockersOf(proof: Proof): string[] {
   for (const finding of proof.tamper) {
     reasons.push(`${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
   }
+  for (const gate of proof.proofs) {
+    for (const failure of proofFailures(gate)) reasons.push(`red proof · ${gate.gate} · ${failure}`);
+  }
   return reasons;
+}
+
+function proofFailures(gate: GateProofReport): string[] {
+  return [
+    ...gate.missing.map((rule) => `${rule} has no RED proof`),
+    ...gate.red.filter((entry) => !entry.ok).map((entry) => entry.detail),
+    ...(gate.green.ok ? [] : [gate.green.detail]),
+  ];
+}
+
+function proofSummary(gates: readonly GateProofReport[]): string {
+  const red = gates.flatMap((gate) => gate.red);
+  const green = gates.flatMap((gate) => [gate.green]);
+  const gaps = gates.reduce((total, gate) => total + gate.missing.length, 0);
+  return `${red.filter((entry) => entry.ok).length}/${red.length} RED · ${green.filter((entry) => entry.ok).length}/${green.length} GREEN · ${gaps} gaps`;
 }
 
 function linesOf(proof: Proof, options: ProveOptions): string[] {
@@ -161,12 +185,13 @@ function linesOf(proof: Proof, options: ProveOptions): string[] {
     `spec sha256 ${proof.digest}`,
   ].join(' · ');
 
+  const rules = `  rules proven · ${proofSummary(proof.proofs)}`;
   if (verdict === 'pass') {
-    return [head, `  seed '${report.seed}' · replay with pippy prove --seed ${report.seed}`];
+    return [head, rules, `  seed '${report.seed}' · replay with pippy prove --seed ${report.seed}`];
   }
 
-  const lines = [head];
-  for (const reason of blockersOf(proof).slice(0, 2)) lines.push(`  ✕ ${reason}`);
+  const lines = [head, rules];
+  for (const reason of blockersOf(proof).slice(0, 1)) lines.push(`  ✕ ${reason}`);
   const failing = report.failingSeed;
   lines.push(
     failing === undefined
@@ -190,6 +215,12 @@ function payloadOf(proof: Proof, options: ProveOptions): unknown {
     transitions: { declared: report.transitionsDeclared, covered: report.transitionsCovered },
     spec: { digest: proof.digest },
     violations: report.violations,
+    proofs: {
+      red: proof.proofs.flatMap((gate) => gate.red.map((entry) => ({ gate: gate.gate, ...entry }))),
+      green: proof.proofs.map((gate) => ({ gate: gate.gate, ...gate.green })),
+      missing: proof.proofs.flatMap((gate) => gate.missing),
+      ok: proof.proofs.every((gate) => gate.ok),
+    },
     failingSeed: report.failingSeed ?? null,
     failingSequence: report.failingSequence ?? null,
     trace: proof.trace,

@@ -18,6 +18,14 @@ with the file and line, and the exit code is the answer a hook or a person reads
 | `integrity/swallowed-error`, `integrity/stub`, `integrity/secret` | an empty catch, an unimplemented path, a credential in source |
 | `test/hollow`, `test/focused` | a test that asserts nothing, or an `.only` / `.skip` left in |
 
+**Refuses (exit `2`)**
+
+A scan that read no source files, skipped a file it could not read or stopped at
+the 20,000-file cap prints `refuse` and names the missing evidence. The same
+answer reaches `pippy glance`, `pippy watch`, the hooks and the MCP scan tool, so
+a silent skip is never shown as a clean change. An empty repository is not a
+pass: it has nothing to check.
+
 **Warns and never blocks (exit `0`)**
 
 | Rule | What it catches |
@@ -34,6 +42,12 @@ an agent?" never differs between a rule and its report.
 with old violations does not bury the one an agent just wrote. New untracked files
 count as changed from line one. `--staged` scans what is about to be committed and
 `--base <ref>` scans what a branch adds.
+
+A checker wraps up as one Gate: its rules from the one rule table, a pure check
+that returns findings and the evidence it read, one planted RED proof per rule and
+a GREEN proof on clean input. `createGate` in `src/core/gate.ts` holds those four
+things and returns the same `run` and `prove` an outside-tool adapter gets; the
+built-in source, tamper and prover gates live in `src/core/proofs.ts`.
 
 ```
 pippy scan [--diff]      every sensor on the whole project, or on what changed

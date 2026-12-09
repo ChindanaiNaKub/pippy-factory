@@ -45,6 +45,7 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
     counts,
     files: facts.files,
     findings: facts.findings,
+    evidence: facts.evidence,
     invariants: read.spec.invariants.length,
     transitions: read.spec.transitions.length,
     specDigest: digest,
@@ -52,7 +53,7 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
   });
 
   return {
-    code: card.verdict === 'blocked' ? 2 : 0,
+    code: card.verdict === 'blocked' || card.verdict === 'refuse' ? 2 : 0,
     lines: card.chunks.map((chunk) => chunk.text),
     errors: [],
     payload: {

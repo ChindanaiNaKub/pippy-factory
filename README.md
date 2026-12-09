@@ -29,7 +29,7 @@ moves the steps.
 | **Brief** | Reads the repository, infers languages, commands and layers, then locks what must stay true. |
 | **Build** | Guards each edit against the dependency rule, core purity and compiler escapes. |
 | **Clean** | Removes slop: duplicated helpers, hollow tests, dead exports, needless complexity. |
-| **Prove** | Simulates seeded runs over the machine and checks every move against the locked spec. |
+| **Prove** | Simulates seeded runs, checks every move against the locked spec, proves every rule can fail and refuses empty evidence. |
 | **Ship** | Confirms an untampered spec and a readable intent check before the change leaves. |
 
 A state can only move forward through these steps, one at a time, and only by the
@@ -48,7 +48,7 @@ pippy doctor                # what each agent has wired, and the command that fi
 pippy mcp                   # speak MCP on stdio: six tools, three prompts, two resources
 ```
 
-Every command exits `0` ready, `1` error, `2` blocked or spec tampered.
+Every command exits `0` ready, `1` error, `2` blocked, refused or spec tampered.
 
 ## Documentation
 
@@ -74,6 +74,10 @@ npm run check
 `npm run check` type-checks, builds and runs the full test suite, including the
 bounded and seeded formal checks. See [the architecture page](docs/architecture.md)
 for how pippy holds itself to the same gates it enforces.
+
+## Prior art
+
+pippy was inspired by [Redproof](https://github.com/schalermthai/redproof), which asks a question worth keeping: if a guardrail stopped detecting the problem tomorrow, would we know? Redproof is Apache-2.0 and proves guardrails can fail; pippy gates one change through a locked five-step factory. pippy shares no code with Redproof and is not affiliated with it.
 
 ## License
 

@@ -152,3 +152,20 @@ export { escapeHtml, studioHtml, studioView } from './studio.js';
 export type { StudioInputs, StudioProofView, StudioStepView, StudioView } from './studio.js';
 
 export { checkTamper, isTestFile } from './tamper.js';
+
+export { createGate, gateVerdict, proveGate, refusalReasons, runGate, scanVerdict } from './gate.js';
+export type {
+  Gate,
+  GateDefinition,
+  GateEvidence,
+  GateProof,
+  GateProofOutcome,
+  GateProofReport,
+  GateReport,
+  GateResult,
+  GateVerdict,
+  ScanVerdict,
+} from './gate.js';
+
+export { PROVER_GATE, SOURCE_GATE, TAMPER_GATE, pippyProofs } from './proofs.js';
+export type { ProverCase, SourceCheckInput, TamperInput } from './proofs.js';

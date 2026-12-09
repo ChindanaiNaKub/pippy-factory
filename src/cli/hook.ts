@@ -5,6 +5,7 @@ import {
   countFindings,
   parseSpec,
   parseSpecLock,
+  refusalReasons,
   verifySpecLock,
   type FactorySpec,
   type Finding,
@@ -91,6 +92,8 @@ function scanGate(root: string, paths: PippyPaths, spec: FactorySpec, request: S
 
   const collected = collectFindings(root, request);
   if ('error' in collected) return { code: 0, lines: [], notice: collected.error };
+  const reasons = refusalReasons(collected.facts.evidence);
+  if (reasons.length > 0) return { code: 2, lines: [`evidence refused · ${reasons.join(' · ')}`], notice: undefined };
   return fromFindings(collected.facts.findings, root);
 }
 
@@ -98,11 +101,14 @@ function stopGate(root: string, paths: PippyPaths): HookOutcome {
   const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
   const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
   const findings = 'error' in collected ? [] : collected.facts.findings;
+  const reasons = 'error' in collected ? [] : refusalReasons(collected.facts.evidence);
 
-  if (proof.code === 0 && countFindings(findings).blocking === 0) return { code: 0, lines: [], notice: undefined };
+  if (proof.code === 0 && reasons.length === 0 && countFindings(findings).blocking === 0) {
+    return { code: 0, lines: [], notice: undefined };
+  }
 
-  const reasons = proof.errors.length > 0 ? proof.errors : agentDiagnostics(findings);
-  return { code: 2, lines: reasons.slice(0, 4).map((line) => oneLine(line, root)), notice: undefined };
+  const repairs = [...reasons, ...proof.errors, ...agentDiagnostics(findings)];
+  return { code: 2, lines: repairs.slice(0, 4).map((line) => oneLine(line, root)), notice: undefined };
 }
 
 function fromFindings(findings: readonly Finding[], root: string): HookOutcome {

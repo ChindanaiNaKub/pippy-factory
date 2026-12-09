@@ -1,5 +1,6 @@
 import { rankHotspots } from './hotspots.js';
 import type { Finding, FindingCounts } from './findings.js';
+import { refusalReasons, type GateEvidence } from './gate.js';
 import type { IntentVerification } from './intent.js';
 import { isComplete, type FactoryState, type StepStatus } from './state.js';
 import { FACTORY_STEPS, stepDefinition } from './steps.js';
@@ -15,7 +16,7 @@ export const CARD_WIDTH = 160;
 /** The watch strip is repainted in place, so it stays shorter than a card line. */
 export const WATCH_WIDTH = 120;
 
-export type CardVerdict = 'blocked' | 'clean' | 'done';
+export type CardVerdict = 'blocked' | 'clean' | 'done' | 'refuse';
 
 export interface CardInput {
   readonly state: FactoryState;
@@ -26,6 +27,7 @@ export interface CardInput {
   readonly transitions: number;
   readonly specDigest: string;
   readonly intent: IntentVerification;
+  readonly evidence?: GateEvidence;
 }
 
 export type CardChunkId = 'status' | 'intent' | 'hotspots' | 'next';
@@ -45,11 +47,15 @@ export interface WatchInput {
   readonly state: FactoryState;
   readonly counts: FindingCounts;
   readonly files: number;
+  readonly evidence?: GateEvidence;
   /** Local wall-clock time, stamped by the shell; Core never reads a clock. */
   readonly at: string;
 }
 
-export function cardVerdict(state: FactoryState, counts: FindingCounts): CardVerdict {
+export function cardVerdict(state: FactoryState, counts: FindingCounts, evidence?: GateEvidence): CardVerdict {
+  // An unread or capped tree can never be called clean: the card and the scan
+  // must give the same answer for the same evidence.
+  if (evidence !== undefined && refusalReasons(evidence).length > 0) return 'refuse';
   // A blocking finding still blocks a project whose five steps already passed,
   // because the agent can edit after Ship and the card has to say so.
   if (counts.blocking > 0 || state.statuses[state.step] === 'blocked') return 'blocked';
@@ -58,7 +64,7 @@ export function cardVerdict(state: FactoryState, counts: FindingCounts): CardVer
 
 /** The whole 2-second view: four chunks and the verdict they add up to. */
 export function glanceCard(input: CardInput): Card {
-  const verdict = cardVerdict(input.state, input.counts);
+  const verdict = cardVerdict(input.state, input.counts, input.evidence);
   const chunks: readonly CardChunk[] = [
     { id: 'status', text: statusChunk(input, verdict) },
     { id: 'intent', text: intentChunk(input.intent) },
@@ -70,10 +76,13 @@ export function glanceCard(input: CardInput): Card {
 
 /** One line that a terminal can repaint in place: step, blockers, change size and time. */
 export function watchStrip(input: WatchInput): string {
+  const reasons = input.evidence === undefined ? [] : refusalReasons(input.evidence);
   const complete = isComplete(input.state);
-  const mark = complete ? '✓' : stepMark(input.state.statuses[input.state.step]);
-  const step = complete ? 'shipped' : stepDefinition(input.state.step).title;
-  const counts = `${input.counts.blocking} blocking · ${input.counts.warnings} ${input.counts.warnings === 1 ? 'warning' : 'warnings'}`;
+  const mark = reasons.length > 0 ? '✕' : complete ? '✓' : stepMark(input.state.statuses[input.state.step]);
+  const step = reasons.length > 0 ? 'refuse' : complete ? 'shipped' : stepDefinition(input.state.step).title;
+  const counts = reasons.length > 0
+    ? reasons.join(' · ')
+    : `${input.counts.blocking} blocking · ${input.counts.warnings} ${input.counts.warnings === 1 ? 'warning' : 'warnings'}`;
   return fit(`pippy watch · ${mark} ${step} · ${counts} · ${input.files} files · ${input.at}`, WATCH_WIDTH);
 }
 
@@ -124,6 +133,10 @@ function hotspotsChunk(findings: readonly Finding[]): string {
 
 function nextChunk(input: CardInput, verdict: CardVerdict): string {
   const lock = `${input.invariants} invariants · ${input.transitions} transitions · spec ${input.specDigest}`;
+  const reasons = input.evidence === undefined ? [] : refusalReasons(input.evidence);
+  if (reasons.length > 0) {
+    return fit(`Next supply readable source files · ${reasons.join('; ')} · ${lock}`, CARD_WIDTH);
+  }
   const top = rankHotspots(input.findings, 1)[0];
   if (top !== undefined) {
     return fit(

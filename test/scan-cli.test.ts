@@ -35,6 +35,36 @@ describe('pippy scan end to end', () => {
     assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
   });
 
+  it('refuses a project with no readable sources instead of calling it clean', () => {
+    const root = repo({ 'package.json': JSON.stringify({ name: 'empty', scripts: {} }) });
+
+    const result = run(root, 'scan');
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /pippy scan · refuse · 0 blocking findings · 0 warnings · 0 files/);
+    assert.match(result.stdout, /no sources were read/);
+
+    const json = run(root, 'scan', '--json');
+    assert.equal(json.status, 2);
+    const parsed = JSON.parse(json.stdout) as { verdict: string; evidence: { count: number }; reasons: string[] };
+    assert.equal(parsed.verdict, 'refuse');
+    assert.equal(parsed.evidence.count, 0);
+    assert.deepEqual(parsed.reasons, ['no sources were read']);
+  });
+
+  it('refuses a tree whose source file could not be read', () => {
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'unreadable', scripts: {} }),
+      'src/core/good.ts': 'export const good = 1;\n',
+    });
+    mkdirSync(join(root, 'src', 'core'), { recursive: true });
+    writeFileSync(join(root, 'src', 'core', 'binary.ts'), Buffer.from([0, 1, 2, 3]));
+
+    const result = run(root, 'scan');
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stdout, /pippy scan · refuse · 0 blocking findings/);
+    assert.match(result.stdout, /1 unreadable source skipped/);
+  });
+
   it('reports a clean project with exit code 0', () => {
     const root = repo({
       'package.json': JSON.stringify({ name: 'clean', scripts: { test: 'node --test' } }),
@@ -91,9 +121,13 @@ describe('pippy scan end to end', () => {
 
   it('reads a diff larger than one mebibyte instead of reporting a missing repository', () => {
     const wide = (marker: string): string =>
-      Array.from({ length: 30_000 }, (_unused, index) => `export const value${index} = '${marker}';`).join('\n');
-    const root = repo({ 'package.json': JSON.stringify({ name: 'wide', scripts: {} }), 'src/shell/wide.ts': wide('one') });
-    writeFileSync(join(root, 'src', 'shell', 'wide.ts'), wide('two'));
+      Array.from({ length: 10_000 }, (_unused, index) => `export const value${index} = '${marker}';`).join('\n');
+    const names = ['wide.ts', 'wide2.ts', 'wide3.ts', 'wide4.ts'];
+    const root = repo({
+      'package.json': JSON.stringify({ name: 'wide', scripts: {} }),
+      ...Object.fromEntries(names.map((name) => [`src/shell/${name}`, wide('one')])),
+    });
+    for (const name of names) writeFileSync(join(root, 'src', 'shell', name), wide('two'));
 
     const result = run(root, 'scan', '--diff');
     assert.equal(result.status, 0, result.stderr);

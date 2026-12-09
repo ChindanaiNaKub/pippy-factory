@@ -10,6 +10,12 @@ pippy practices the model it enforces:
 
 Dependencies point inward only: `cli -> shell -> core`.
 
+A Gate is the composable unit for a checker: rules, the pure check and its RED
+and GREEN proofs travel together in `src/core/gate.ts`, and `src/core/proofs.ts`
+plants one violation for every rule the factory can report. A gate decides PASS,
+FAIL or REFUSE from its findings and the evidence it actually read; empty, skipped
+or capped evidence refuses rather than passing.
+
 The read-only [studio page](studio.md) follows the same split: `src/core/studio.ts`
 builds the view model with no I/O, `src/shell/studio.ts` owns the loopback server,
 and `src/cli/studio.ts` gathers the facts and serves them. Its allowed moves come
@@ -51,7 +57,7 @@ npm ci
 npm run check
 ```
 
-`npm run check` type-checks, builds and runs the full `node --test` suite, including the formal bounded check of the state machine, the seeded property test of the spec lock, the seeded property test checking that the dependency rule reports exactly the outward imports, the bounded check that the engine accepts exactly the moves the spec allows, and the seeded property test that a seed always replays the same run.
+`npm run check` type-checks, builds and runs the full `node --test` suite, including the formal bounded check of the state machine, the seeded property test of the spec lock, the seeded property test checking that the dependency rule reports exactly the outward imports, the bounded check that the engine accepts exactly the moves the spec allows, the seeded property test that a seed always replays the same run, and the bounded checks that every rule proves RED and that empty, skipped or capped evidence is refused.
 
 The sensors are pure functions over file text, so a test plants a violation in a
 string and asserts which rule fired and on which line; `test/scan-cli.test.ts` and

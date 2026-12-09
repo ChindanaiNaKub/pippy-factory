@@ -125,6 +125,14 @@ describe('the 4-chunk glance card', () => {
     assert.equal(done.chunks[3]?.text, 'Next ship the change · 6 invariants · 4 transitions · spec 826b01332bb0');
   });
 
+  it('refuses empty evidence instead of calling the factory clean', () => {
+    const empty = { ...cardOf(after(), [], 'unverified'), evidence: { count: 0, skipped: [], capped: false } };
+    const card = glanceCard(empty);
+    assert.equal(card.verdict, 'refuse');
+    assert.match(card.chunks[0]?.text ?? '', /^pippy · refuse · /);
+    assert.match(card.chunks[3]?.text ?? '', /^Next supply readable source files · no sources were read · /);
+  });
+
   it('cuts a long hotspot instead of wrapping the terminal row', () => {
     const long = finding('boundary/import', `src/core/${'deep/'.repeat(30)}order.ts`, 1, 'Core imports Shell.');
     const card = glanceCard(cardOf(after(), [long], 'unverified'));
@@ -156,6 +164,18 @@ describe('the watch strip and the agent formatter', () => {
   it('repaints one line with the step, the counts and the time', () => {
     const strip = watchStrip({ state: after('pass'), counts: countFindings([BOUNDARY]), files: 12, at: '14:03:22' });
     assert.equal(strip, 'pippy watch · ◉ Build · 1 blocking · 0 warnings · 12 files · 14:03:22');
+    assert.ok(strip.length <= WATCH_WIDTH);
+  });
+
+  it('marks the strip as refused when the scan read nothing', () => {
+    const strip = watchStrip({
+      state: after('pass'),
+      counts: countFindings([]),
+      files: 0,
+      evidence: { count: 0, skipped: [], capped: false },
+      at: '14:03:22',
+    });
+    assert.equal(strip, 'pippy watch · ✕ refuse · no sources were read · 0 files · 14:03:22');
     assert.ok(strip.length <= WATCH_WIDTH);
   });
 

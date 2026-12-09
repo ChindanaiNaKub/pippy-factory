@@ -30,12 +30,19 @@ export interface ScanResult {
   readonly root: string;
   readonly files: readonly SourceFile[];
   readonly skippedDirectories: readonly string[];
+  readonly unreadable: readonly string[];
   readonly truncated: boolean;
 }
 
 export interface SourceText {
   readonly path: string;
   readonly content: string;
+}
+
+export interface SourceTexts {
+  readonly sources: readonly SourceText[];
+  readonly unreadable: readonly string[];
+  readonly truncated: boolean;
 }
 
 export interface ScanOptions {
@@ -49,7 +56,7 @@ export interface ScanOptions {
  */
 export function scanProject(root: string, options: ScanOptions = {}): ScanResult {
   const files: SourceFile[] = [];
-  const { skippedDirectories, truncated } = walkSources(root, options, (path, content) => {
+  const { skippedDirectories, truncated, unreadable } = walkSources(root, options, (path, content) => {
     const language: Language = languageOf(path);
     files.push({
       path,
@@ -58,24 +65,31 @@ export function scanProject(root: string, options: ScanOptions = {}): ScanResult
       lines: content.length === 0 ? 0 : content.split('\n').length,
     });
   });
-  return { root, files, skippedDirectories, truncated };
+  return { root, files, skippedDirectories, unreadable, truncated };
 }
 
-/** The same walk, keeping the text: the sensors need code to read, not just counts. */
-export function readSourceTexts(root: string, options: ScanOptions = {}): SourceText[] {
+/** The same walk, keeping the text and the names of anything it could not read. */
+export function readSourceTexts(root: string, options: ScanOptions = {}): SourceTexts {
   const sources: SourceText[] = [];
-  walkSources(root, options, (path, content) => sources.push({ path, content }));
-  return sources;
+  const { unreadable, truncated } = walkSources(root, options, (path, content) => sources.push({ path, content }));
+  return { sources, unreadable, truncated };
+}
+
+interface WalkResult {
+  readonly skippedDirectories: string[];
+  readonly unreadable: string[];
+  readonly truncated: boolean;
 }
 
 function walkSources(
   root: string,
   options: ScanOptions,
   onSource: (path: string, content: string) => void,
-): { skippedDirectories: string[]; truncated: boolean } {
+): WalkResult {
   const maxFiles = options.maxFiles ?? MAX_FILES;
   const maxFileBytes = options.maxFileBytes ?? MAX_FILE_BYTES;
   const skippedDirectories: string[] = [];
+  const unreadable: string[] = [];
   let count = 0;
   let truncated = false;
 
@@ -109,18 +123,27 @@ function walkSources(
         return;
       }
       const content = readSourceText(path, maxFileBytes);
-      if (content === undefined) continue;
+      const relativePath = relative(root, path).split(sep).join('/');
+      if (content === undefined || stats.size > maxFileBytes) {
+        unreadable.push(relativePath);
+        continue;
+      }
       count += 1;
-      onSource(relative(root, path).split(sep).join('/'), content);
+      onSource(relativePath, content);
     }
   };
 
   walk(root);
-  return { skippedDirectories, truncated };
+  return { skippedDirectories, unreadable, truncated };
 }
 
 function readSourceText(path: string, maxBytes: number): string | undefined {
-  const descriptor = openSync(path, 'r');
+  let descriptor: number;
+  try {
+    descriptor = openSync(path, 'r');
+  } catch {
+    return undefined;
+  }
   try {
     const size = Math.min(statSync(path).size, maxBytes);
     const buffer = Buffer.alloc(size);

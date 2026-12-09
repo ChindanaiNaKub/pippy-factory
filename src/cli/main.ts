@@ -8,6 +8,7 @@ import {
   hashSpec,
   parseSpec,
   parseSpecLock,
+  refusalReasons,
   shortDigest,
   stepDefinition,
   validateSpec,
@@ -76,7 +77,7 @@ commands:
   version               print the version
   help                  print this text
 
-exit codes: 0 ready, 1 error, 2 blocked or spec tampered`;
+exit codes: 0 ready, 1 error, 2 blocked, refused or spec tampered`;
 
 const HELP_WORDS = new Set<string | undefined>([undefined, 'help', '--help', '-h']);
 
@@ -441,16 +442,18 @@ function scanCommand(root: string, options: CliOptions): number {
     return 1;
   }
 
-  const { findings, files, layers } = collected.facts;
+  const { findings, files, layers, evidence, verdict } = collected.facts;
   const counts = countFindings(findings);
+  const reasons = refusalReasons(evidence);
   if (options.json) {
-    writeJsonLine({ verdict: counts.verdict, files, blocking: counts.blocking, warnings: counts.warnings, findings });
+    writeJsonLine({ verdict, files, blocking: counts.blocking, warnings: counts.warnings, findings, evidence, reasons });
   } else if (options.agent) {
+    if (verdict === 'refuse') for (const reason of reasons.slice(0, 4)) write(`  ${reason}`);
     for (const line of agentDiagnostics(findings)) write(line);
   } else {
-    writeScan(counts, findings, files, layers.kind);
+    writeScan(counts, findings, files, layers.kind, verdict, reasons);
   }
-  return counts.blocking > 0 ? 2 : 0;
+  return verdict === 'clean' ? 0 : 2;
 }
 
 /** The glance card and the intent check share one way of printing, so both stay four lines or fewer. */
@@ -476,14 +479,23 @@ function watchCommand(root: string, options: CliOptions): Promise<number> {
 }
 
 /** Four lines at most: the verdict, then the findings a person must see, then where the rest are. */
-function writeScan(counts: FindingCounts, findings: readonly Finding[], files: number, kind: string): void {
+function writeScan(
+  counts: FindingCounts,
+  findings: readonly Finding[],
+  files: number,
+  kind: string,
+  verdict: string,
+  reasons: readonly string[],
+): void {
   const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
-  write(`pippy scan · ${counts.verdict} · ${plural(counts.blocking, 'blocking finding')} · ${plural(counts.warnings, 'warning')} · ${files} files · ${kind}`);
-  const shown = findings.slice(0, findings.length > 3 ? 2 : 3);
+  write(`pippy scan · ${verdict} · ${plural(counts.blocking, 'blocking finding')} · ${plural(counts.warnings, 'warning')} · ${files} files · ${kind}`);
+  const refused = verdict === 'refuse';
+  if (refused) write(`  evidence · ${reasons.join(' · ')}`);
+  const shown = findings.slice(0, refused ? 2 : findings.length > 3 ? 2 : 3);
   for (const entry of shown) {
     write(`  ${entry.severity === 'block' ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message}`);
   }
-  if (findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
+  if (!refused && findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
 }
 
 function writeSpec(spec: FactorySpec): void {

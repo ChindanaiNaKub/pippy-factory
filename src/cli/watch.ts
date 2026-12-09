@@ -38,12 +38,14 @@ export async function watch(root: string, options: WatchOptions): Promise<number
       state: state.state,
       counts,
       files: collected.facts.files,
+      evidence: collected.facts.evidence,
       at: clockNow(),
     });
 
     if (options.once) {
       process.stdout.write(`${line}\n`);
-      return cardVerdict(state.state, counts) === 'blocked' ? 2 : 0;
+      const verdict = cardVerdict(state.state, counts, collected.facts.evidence);
+      return verdict === 'blocked' || verdict === 'refuse' ? 2 : 0;
     }
     process.stdout.write(`\r\u001b[2K${line}`);
     await sleep(options.intervalMs);

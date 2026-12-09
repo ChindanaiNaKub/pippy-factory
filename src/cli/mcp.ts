@@ -9,6 +9,7 @@ import {
   MCP_ERRORS,
   parseMcpLine,
   parseSpec,
+  refusalReasons,
   shortDigest,
   verifySpecLock,
   parseSpecLock,
@@ -152,15 +153,19 @@ function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToo
     base: typeof args['base'] === 'string' && args['base'].length > 0 ? args['base'] : undefined,
   });
   if ('error' in collected) return { text: collected.error, failed: true };
-  const findings = collected.facts.findings;
+  const { findings, verdict, evidence } = collected.facts;
   const counts = countFindings(findings);
+  const reasons = refusalReasons(evidence);
   const structured: Record<string, unknown> = {
-    verdict: counts.verdict,
+    verdict,
     files: collected.facts.files,
     blocking: counts.blocking,
     warnings: counts.warnings,
     findings: findings.map((finding) => ({ ...finding, fix: ruleFix(finding.rule) })),
+    evidence,
+    reasons,
   };
+  if (verdict === 'refuse') return { text: `refuse · ${reasons.join(' · ')}`, structured, failed: true };
   if (findings.length === 0) return { text: 'clean · no finding in this change', structured };
   return { text: agentDiagnostics(findings).join('\n'), structured };
 }
@@ -179,8 +184,11 @@ function checkTool(root: string): McpToolOutcome {
 
   const counts = countFindings(collected.facts.findings);
   const findings = collected.facts.findings;
-  const scan = findings.length === 0 ? 'scan clean' : `scan ${counts.blocking} blocking · ${counts.warnings} warnings`;
-  const verdict = proof.code === 0 ? 'pass' : 'blocked';
+  const reasons = refusalReasons(collected.facts.evidence);
+  const scan = reasons.length > 0
+    ? `scan refuse · ${reasons.join(' · ')}`
+    : findings.length === 0 ? 'scan clean' : `scan ${counts.blocking} blocking · ${counts.warnings} warnings`;
+  const verdict = proof.code === 0 && reasons.length === 0 ? 'pass' : 'blocked';
   const check = `Check ${scan} · prove ${verdict}`;
   const payload = card.payload as { readonly verdict: string; readonly chunks: readonly { readonly id: string; readonly text: string }[] };
   return {
