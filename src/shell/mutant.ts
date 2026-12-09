@@ -13,13 +13,21 @@ const EXCLUDED = new Set(['.git', 'node_modules', 'dist', '.pippy']);
  * copied. A mutant whose text is absent is reported unapplied, never killed.
  */
 export function runMutants(root: string, testCommand: string, mutants: readonly Mutant[] = BUILTIN_MUTANTS): readonly MutantOutcome[] {
+  const applicable = mutants.filter((mutant) => appliesTo(root, mutant));
+  if (applicable.length === 0) return mutants.map((mutant) => ({ id: mutant.id, applied: false, killed: false }));
   const copy = mkdtempSync(join(tmpdir(), 'pippy-mutants-'));
   try {
     prepareCopy(root, copy);
-    return mutants.map((mutant) => runOne(copy, testCommand, mutant));
+    return mutants.map((mutant) => (applicable.includes(mutant) ? runOne(copy, testCommand, mutant) : { id: mutant.id, applied: false, killed: false }));
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
+}
+
+function appliesTo(root: string, mutant: Mutant): boolean {
+  const path = join(root, mutant.file);
+  if (!existsSync(path)) return false;
+  return applyMutant(readFileSync(path, 'utf8'), mutant) !== undefined;
 }
 
 function prepareCopy(root: string, copy: string): void {

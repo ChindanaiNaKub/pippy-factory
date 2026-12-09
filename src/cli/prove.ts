@@ -210,7 +210,7 @@ interface MutantGate {
  * without the built-in target files are never blocked by absence.
  */
 function mutantGate(root: string, spec: FactorySpec, options: ProveOptions): MutantGate {
-  if (options.mutants !== true) return { outcomes: [], blockers: [] };
+  if (options.mutants === false) return { outcomes: [], blockers: [] };
   const test = spec.context.commands.find((command) => command.id === 'test');
   if (test === undefined) return { outcomes: [], blockers: ['mutants · no locked test command in the spec; run pippy init after adding a test script'] };
   const outcomes = runMutants(root, test.command);
@@ -280,7 +280,7 @@ function linesOf(proof: Proof, options: ProveOptions): string[] {
   const rules = `  rules proven · ${proofSummary(proof.proofs)}`;
   if (verdict === 'pass') {
     const lines = [head, rules];
-    if (proof.mutants.length > 0) lines.push(mutantSummary(proof));
+    if (proof.mutants.some((outcome) => outcome.applied)) lines.push(mutantSummary(proof));
     lines.push(`  seed '${report.seed}' · replay with pippy prove --seed ${report.seed}`);
     return lines;
   }

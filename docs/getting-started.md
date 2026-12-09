@@ -100,7 +100,8 @@ pippy prove [options]    simulate, check every transition and the recorded trace
   --seed <seed>            the seed to run (default pippy); a failing seed replays
   --runs <n>               how many seeds to try (default 8)
   --steps <n>              how many actions in one run (default 64)
-  --mutants                break core lines in a copy and require the test command to fail
+  --mutants                break core lines in a copy and require tests to fail (default)
+  --no-mutants             skip the mutant check
   --json                   the full proof, for an agent
 pippy step [status]      show the factory state
 pippy step pass|fail|retry|restart

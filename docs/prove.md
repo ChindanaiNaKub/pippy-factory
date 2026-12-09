@@ -49,7 +49,7 @@ a gate, and a change that deletes a test file or removes assertions from one. A 
 a project adds for the first time is not tampering: there is no earlier locked
 version to weaken.
 
-`pippy prove --mutants` goes one step further: it breaks one core line at a
+`pippy prove` goes one step further by default (`--no-mutants` skips it): it breaks one core line at a
 time in a throwaway copy and re-runs the locked test command. A mutant the
 suite misses "survives" and blocks the proof, because a test that stays green
 with the behavior broken asserts nothing about that behavior. Mutants whose
@@ -67,7 +67,8 @@ pippy prove [options]    simulate, check every transition and the recorded trace
   --seed <seed>            the seed to run (default pippy); a failing seed replays
   --runs <n>               how many seeds to try (default 8)
   --steps <n>              how many actions in one run (default 64)
-  --mutants                break core lines in a copy and require the test command to fail
+  --mutants                break core lines in a copy and require tests to fail (default)
+  --no-mutants             skip the mutant check
   --json                   the full proof, for an agent
 ```
 

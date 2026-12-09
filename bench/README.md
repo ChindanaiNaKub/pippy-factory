@@ -30,6 +30,11 @@ A median is a regression tripwire, not a guarantee. Compare medians only
 between runs with the same `runs`, `warmup`, machine, and load, and check the
 recorded `loadavg` and `cores` in the JSON before you claim a speedup.
 
+The prove subject runs with `--no-mutants`: the benchmark measures the
+simulation and native-command path, while the mutant gate (on by default in
+`prove`) re-runs the whole test suite once per mutant and is measured by
+running it directly.
+
 `prove` is cache-sensitive: with an unchanged tree it reuses the native
 command results in `.pippy/native.json` (typecheck, build, test) and costs
 a fraction of a second; a cold prove runs those commands for real and takes

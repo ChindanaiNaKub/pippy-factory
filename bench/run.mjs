@@ -13,7 +13,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const CLI = join(ROOT, 'dist', 'src', 'cli', 'main.js');
 const SUBJECTS = {
   scan: { args: ['scan', '--agent'], marker: null },
-  prove: { args: ['prove'], marker: 'invariants' },
+  prove: { args: ['prove', '--no-mutants'], marker: 'invariants' },
 };
 
 function intInRange(flag, value, min, max) {
