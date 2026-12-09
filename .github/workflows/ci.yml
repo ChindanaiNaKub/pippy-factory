@@ -47,7 +47,5 @@ jobs:
       - run: npm run build
       - name: Scan this project with its own sensors
         run: node dist/src/cli/main.js scan --agent
-      - name: Prove the locked spec
+      - name: Prove the locked spec (includes the mutant gate by default)
         run: node dist/src/cli/main.js prove
-      - name: Mutants must die
-        run: node dist/src/cli/main.js prove --mutants
