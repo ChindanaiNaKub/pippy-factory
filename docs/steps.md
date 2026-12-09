@@ -59,8 +59,9 @@ pippy intent --yes   # record that the change matches the intent
 pippy intent --no    # record that it does not, which leaves Ship shut
 ```
 
-The answer is bound to the spec digest and the question wording, so a re-locked
-spec asks again rather than trusting an old yes. `pippy step pass` at **Ship**
+The answer is bound to the spec digest, the question wording and the source tree
+digest, so a re-locked spec or an edited source file asks again rather than
+trusting an old yes. `pippy step pass` at **Ship**
 refuses to finish while the answer is missing, stale or no. This is the one gate
 a machine cannot close: the studio page is read-only and never records it.
 

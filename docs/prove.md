@@ -2,8 +2,12 @@
 
 Back to the [front door](../README.md).
 
-`pippy prove` is the gate that catches what a green test suite hides. It runs three
-checks over the locked spec and prints one verdict:
+`pippy prove` is the gate that catches what a green test suite hides. It runs its
+checks over the locked spec and the whole-project scan, and prints one verdict.
+A blocking sensor finding blocks prove, so Ship cannot pass over a violation.
+Prove also runs the locked native commands (typecheck, build and test when the
+spec carries them), cached by tree plus spec digest in `.pippy/native.json`, so
+a repeat prove on an unchanged tree does not re-run the suite:
 
 1. **Transitions.** It walks every state the factory can reach and every action,
    and holds the engine to the spec in both directions: no move the spec forbids,

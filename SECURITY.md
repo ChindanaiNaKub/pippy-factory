@@ -6,7 +6,7 @@
 
 ## Spec Lock Threat Model
 
-`.pippy/spec.json` and `.pippy/spec.lock.json` protect project invariants and allowed state transitions against accidental or unauthorized agent modification. A SHA-256 tamper mismatch blocks factory progression with exit code `2` until an explicit human review (`pippy spec lock --approve`) re-locks the updated specification.
+`.pippy/spec.json` and `.pippy/spec.lock.json` protect project invariants and allowed state transitions against accidental or unauthorized agent modification. A SHA-256 tamper mismatch blocks factory progression with exit code `2` until a person reviews the change and runs `pippy spec lock` to re-lock the updated specification. Validation also runs on every read, so a hand-recomputed lock over a weakened spec is still refused.
 
 ## Reporting a Vulnerability
 
