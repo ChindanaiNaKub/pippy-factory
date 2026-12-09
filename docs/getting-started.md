@@ -2,14 +2,25 @@
 
 Back to the [front door](../README.md).
 
-With the published package, one command briefs the project and wires the agents
-already installed here:
+Agent first: paste this prompt into your agent, for a new project or for
+the project you already have:
+
+```text
+Read https://github.com/ChindanaiNaKub/pippy-factory/blob/main/docs/SKILL.md and set up pippy-factory in this project.
+```
+
+The agent installs the binary if needed, runs `pippy init` and shows the
+card. In a terminal, one curl command installs the prebuilt release tarball
+(checksum verified, Node >= 22 required):
 
 ```bash
-npx pippy-factory init
+curl -fsSL https://raw.githubusercontent.com/ChindanaiNaKub/pippy-factory/main/install.sh | sh
+pippy init
 pippy glance
 pippy studio
 ```
+
+With npm, `npx pippy-factory init` briefs the project the same way.
 
 From a checkout, install and build first:
 
@@ -70,7 +81,7 @@ has its own section, so a prompt URL can link an agent straight to its part:
 - [GitHub Copilot](SKILL.md#github-copilot)
 - [Anything else](SKILL.md#anything-else)
 
-Every one of them ends at the same first command: `npx pippy-factory init`.
+Every path ends at the same first command: `pippy init` in the project root. The agent prompt runs it for you.
 
 ## Commands
 

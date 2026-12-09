@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -34,6 +34,14 @@ describe('pippy cli end to end', () => {
 
   after(() => {
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it('runs through a pippy symlink like an installed bin', () => {
+    const link = join(root, 'pippy');
+    symlinkSync(CLI, link);
+    const result = spawnSync(process.execPath, [link, 'version'], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^pippy \d+\.\d+\.\d+/);
   });
 
   it('briefs and locks the project on init', () => {

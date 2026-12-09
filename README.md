@@ -6,15 +6,29 @@ Everything runs on your machine: no telemetry, no API calls, no credentials.
 
 ## Install and use
 
+Agent first. Paste this prompt into your agent, for a new project or for
+the project you already have:
+
+```text
+Read https://github.com/ChindanaiNaKub/pippy-factory/blob/main/docs/SKILL.md and set up pippy-factory in this project.
+```
+
+The agent installs the binary if needed, runs `pippy init` in the project
+root and shows you the card. Prefer the terminal? One curl command installs
+the prebuilt release tarball (checksum verified, Node >= 22 required), and
+`pippy init` then briefs this repository and wires your agents:
+
 ```bash
-npx pippy-factory init       # brief this repository and wire your agents
+curl -fsSL https://raw.githubusercontent.com/ChindanaiNaKub/pippy-factory/main/install.sh | sh
+pippy init                   # brief this repository and wire your agents
 pippy glance                 # the 2-second card
 pippy studio                 # open the local visual page
 pippy step pass              # pass the current step
 ```
 
-From a checkout, run `npm ci && npm run build` first, then call
-`node dist/src/cli/main.js` in place of `pippy`. `npx pippy-factory init` also
+With npm, `npx pippy-factory init` and `npm install -g pippy-factory` do the
+same. From a checkout, run `npm ci && npm run build` first, then call
+`node dist/src/cli/main.js` in place of `pippy`. `pippy init` also
 writes a portable launcher at `.pippy/agent/pippy.mjs`, so every agent config
 calls one relative command and a moved checkout keeps working.
 

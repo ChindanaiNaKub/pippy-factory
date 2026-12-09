@@ -84,8 +84,17 @@ missing.
 `pippy init` writes `AGENTS.md` and, in a git repository, `pre-commit` and
 `pre-push` hooks. Read `pippy glance` before editing and follow its Next chunk.
 
-## Start
+## Start here
 
-Run this one command, then follow the card:
+Set up pippy-factory in this project, new or existing:
 
-npx pippy-factory init
+1. If `pippy` is not on PATH, install it with the curl installer (Node >= 22 required):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/ChindanaiNaKub/pippy-factory/main/install.sh | sh
+   ```
+
+   `npx pippy-factory init` also works where npm has the package.
+2. Run `pippy init` in the project root. On an existing project, check
+   `git status` first and report the files init wires.
+3. Run `pippy glance`, show the person the card, then follow the loop above.

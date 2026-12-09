@@ -36,6 +36,7 @@
     "dist",
     "docs",
     "plugins",
+    "install.sh",
     "LICENSE",
     "README.md",
     "CONTRIBUTING.md",
@@ -63,6 +64,7 @@
     "mcp"
   ],
   "scripts": {
+    "prepare": "npm run build",
     "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
     "typecheck": "tsc --noEmit",
     "build": "npm run clean && tsc",

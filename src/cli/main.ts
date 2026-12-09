@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   FACTORY_ACTIONS,
   agentDiagnostics,
@@ -557,7 +559,15 @@ function writeError(text: string): void {
   process.stderr.write(`pippy: ${text}\n`);
 }
 
-const invokedDirectly = process.argv[1]?.endsWith('main.js') ?? false;
-if (invokedDirectly) {
+function invokedDirectly(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+if (invokedDirectly()) {
   process.exitCode = await main(process.argv.slice(2));
 }
