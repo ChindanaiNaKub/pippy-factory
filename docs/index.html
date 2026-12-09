@@ -8,41 +8,61 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #f8f7f3;
-    --bg-2: #ffffff;
-    --bg-3: #efede7;
-    --ink: #14161a;
-    --ink-2: #414753;
-    --ink-3: #6d7480;
-    --line: #dedad1;
-    --line-2: #c5c0b5;
-    --accent: #a34e07;
-    --accent-soft: #fbeede;
-    --ok: #0f766e;
-    --warn: #a16207;
+    interpolate-size: allow-keywords;
+    scrollbar-gutter: stable;
+    text-wrap: pretty;
+    overflow-wrap: break-word;
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    --bg: light-dark(oklch(0.976 0.005 95.1), oklch(0.173 0.006 271));
+    --bg-2: light-dark(oklch(1 0 none), oklch(0.209 0.01 268.2));
+    --bg-3: light-dark(oklch(0.946 0.008 91.5), oklch(0.243 0.012 264.3));
+    --ink: light-dark(oklch(0.2 0.009 264.4), oklch(0.955 0.007 97.4));
+    --ink-2: light-dark(oklch(0.397 0.022 264.3), oklch(0.826 0.012 264.5));
+    --ink-3: light-dark(oklch(0.557 0.02 261.3), oklch(0.655 0.018 262.7));
+    --line: light-dark(oklch(0.889 0.013 86.8), oklch(0.301 0.016 264.3));
+    --line-2: light-dark(oklch(0.809 0.016 86.4), oklch(0.374 0.021 262.6));
+    --accent: light-dark(oklch(0.522 0.133 51.2), oklch(0.782 0.121 60.9));
+    --accent-soft: light-dark(oklch(0.955 0.025 73.2), oklch(0.252 0.024 66.4));
+    --ok: light-dark(oklch(0.511 0.086 186.4), oklch(0.855 0.125 181.1));
+    --warn: light-dark(oklch(0.554 0.121 66.4), oklch(0.837 0.164 84.4));
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --space-hero: clamp(2.75rem, 1.75rem + 3vw, 4rem);
+    --space-section: clamp(2.5rem, 1.2rem + 3vw, 3.25rem);
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0f1013;
-      --bg-2: #16181d;
-      --bg-3: #1d2026;
-      --ink: #f1f0eb;
-      --ink-2: #c2c6ce;
-      --ink-3: #8b919c;
-      --line: #2a2e36;
-      --line-2: #3b414c;
-      --accent: #f0a563;
-      --accent-soft: #2a2016;
-      --ok: #5eead4;
-      --warn: #fbbf24;
-    }
+  [data-theme="light"] { color-scheme: light; }
+  [data-theme="dark"] { color-scheme: dark; }
+  /* reset, tokens and layout techniques adapted from vojtaholik/good-css (MIT) */
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+    min-width: 0;
   }
-  * { box-sizing: border-box; }
+  :focus-visible {
+    outline: max(2px, 0.08em) solid currentColor;
+    outline-offset: 0.25em;
+  }
+  img, svg, video {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  button, a, [role="button"] { touch-action: manipulation; }
+  button, [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
   html { scroll-behavior: smooth; }
   body {
     margin: 0;
+    min-height: 100svh;
     background: var(--bg);
     color: var(--ink);
     font-family: var(--sans);
@@ -50,13 +70,32 @@
     line-height: 1.55;
     -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+  .wrap {
+    --gutter: 1.5rem;
+    --content: 61.25rem;
+    --breakout: 70rem;
+    display: grid;
+    grid-template-columns:
+      [full-width-start] minmax(var(--gutter), 1fr)
+      [breakout-start] minmax(0, calc((var(--breakout) - var(--content)) / 2))
+      [content-start] min(100% - var(--gutter) * 2, var(--content)) [content-end]
+      minmax(0, calc((var(--breakout) - var(--content)) / 2)) [breakout-end]
+      minmax(var(--gutter), 1fr) [full-width-end];
+  }
+  .wrap > * { grid-column: content; }
+  .wrap > .breakout { grid-column: breakout; }
+  .wrap > .full-width {
+    grid-column: full-width;
+    display: grid;
+    grid-template-columns: inherit;
+  }
+  .hero .start { justify-self: start; }
   a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
   code, kbd { font-family: var(--mono); font-size: 0.92em; }
 
   /* hero */
   .hero {
-    padding: 64px 0 48px;
+    padding-block: var(--space-hero) calc(var(--space-hero) * 0.75);
     border-bottom: 1px solid var(--line);
     background:
       radial-gradient(1100px 340px at 12% -10%, var(--accent-soft), transparent 70%),
@@ -71,9 +110,10 @@
     color: var(--accent);
   }
   h1 {
+    text-wrap: balance;
     margin: 0 0 18px;
     max-width: 16ch;
-    font-size: clamp(38px, 7.2vw, 64px);
+    font-size: clamp(2.375rem, 1.5rem + 4.7vw, 4rem);
     line-height: 1.02;
     letter-spacing: -0.035em;
     font-weight: 650;
@@ -96,7 +136,7 @@
   .hero-links a { color: var(--ink-2); }
 
   /* sections */
-  section { padding: 52px 0; border-bottom: 1px solid var(--line); }
+  section { padding-block: var(--space-section); border-bottom: 1px solid var(--line); }
   .kicker {
     margin: 0 0 10px;
     font-family: var(--mono);
@@ -106,8 +146,9 @@
     color: var(--ink-3);
   }
   h2 {
+    text-wrap: balance;
     margin: 0 0 12px;
-    font-size: clamp(24px, 3.4vw, 32px);
+    font-size: clamp(1.5rem, 1.25rem + 1.3vw, 2rem);
     line-height: 1.15;
     letter-spacing: -0.02em;
     font-weight: 620;
@@ -122,7 +163,7 @@
     border: 1px solid var(--line);
     border-radius: 16px;
     background: var(--bg-2);
-    overflow: hidden;
+    overflow: clip;
   }
   .fig-scroll { overflow-x: auto; }
   .figure svg { display: block; width: 100%; height: auto; }
@@ -141,9 +182,67 @@
   .accent-fill { fill: var(--accent); }
   .accent-soft { fill: var(--accent-soft); }
 
+  /* animated five-step rail (explanation motion: the timer only changes
+     state, CSS transitions carry the movement) */
+  .rail-node { cursor: pointer; opacity: 0.62; transition: opacity 0.35s var(--ease-out); }
+  .rail-node rect { transition: fill 0.35s var(--ease-out), stroke 0.35s var(--ease-out); }
+  .rail-node.is-passed, .rail-node.is-active { opacity: 1; }
+  .rail-node.is-passed rect.node { fill: var(--accent-soft); stroke: var(--line-2); }
+  .rail-node.is-active rect.node { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+  .rail-node.is-active .t-title { fill: var(--accent); }
+  .rail-node:focus-visible { outline-color: transparent; }
+  .rail-node:focus-visible rect.node { stroke: var(--accent); stroke-width: 1.5; }
+  .tick { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0; transition: opacity 0.25s var(--ease-out); }
+  .is-passed .tick { opacity: 1; }
+  .rail-progress { stroke: var(--accent); stroke-width: 2.5; transition: stroke-dashoffset 0.6s var(--ease-in-out); }
+  .rail-dot { fill: var(--accent); pointer-events: none; transition: transform 0.6s var(--ease-in-out); }
+  .intent-badge { transition: fill 0.35s var(--ease-out), stroke 0.35s var(--ease-out); }
+  .intent.is-waiting .intent-badge { stroke: var(--accent); }
+  .intent.is-waiting { animation: intent-pulse 1.6s ease-in-out infinite; }
+  .intent.is-done .intent-badge { stroke: var(--ok); }
+  @keyframes intent-pulse { 50% { opacity: 0.55; } }
+  .rail-ui {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 8px 16px; padding: 12px 4px 4px; border-top: 1px solid var(--line);
+  }
+  .rail-readout { margin: 0; max-width: 64ch; font-size: 13.5px; color: var(--ink-2); }
+  .rail-readout strong { color: var(--ink); }
+  .rail-readout code {
+    padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg-3); color: var(--ink); font-size: 12.5px; white-space: nowrap;
+  }
+  .rail-controls { display: inline-flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink-3); }
+  .rail-toggle {
+    font-family: var(--mono); font-size: 12px; color: var(--ink);
+    min-height: 44px; padding: 8px 16px; text-box: trim-both cap alphabetic;
+    border: 1px solid var(--line-2); border-radius: 999px; background: var(--bg-2);
+    cursor: pointer;
+    transition: background-color 0.2s var(--ease-out), transform 160ms var(--ease-out);
+  }
+  .rail-toggle:active { transform: scale(0.97); }
+  @media (hover: hover) and (pointer: fine) {
+    .rail-toggle:hover { background: var(--bg-3); }
+  }
+
+  /* travelling dashes on the one-decision connectors */
+  .flow { stroke-dasharray: 6 5; animation: flow-move 1s linear infinite; }
+  @keyframes flow-move { to { stroke-dashoffset: -11; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .rail-node, .rail-node rect, .tick, .rail-progress, .rail-dot, .intent-badge, .rail-toggle {
+      transition: none;
+    }
+    .flow, .intent.is-waiting { animation: none; }
+  }
+
   /* cards */
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); gap: 14px; }
   .card {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
     padding: 18px;
     border: 1px solid var(--line);
     border-radius: 14px;
@@ -194,7 +293,7 @@
     text-transform: uppercase;
     color: var(--ink-3);
   }
-  .glance .val { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); }
+  .glance .val { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
   .glance .val b { color: var(--warn); font-weight: 600; }
 
   /* tool list */
@@ -213,7 +312,7 @@
   .tool dd { margin: 0; color: var(--ink-2); }
 
   /* stats */
-  .stats { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .stats b { color: var(--ink); font-weight: 600; }
 
   footer { padding: 34px 0 56px; font-size: 13px; color: var(--ink-3); }
@@ -221,7 +320,6 @@
   footer a { color: var(--ink-2); }
 
   @media (max-width: 620px) {
-    .hero { padding: 48px 0 40px; }
     .glance .chunk { grid-template-columns: 1fr; gap: 2px; }
     .tool { grid-template-columns: 1fr; gap: 2px; }
   }
@@ -242,41 +340,71 @@
       <a href="../README.md">Docs</a>
     </div>
 
-    <figure class="figure">
+    <figure class="figure breakout" id="rail-figure">
       <div class="fig-scroll">
-        <svg viewBox="0 0 750 220" width="100%" role="img" aria-label="A five-step rail: Brief, Build, Clean, Prove, Ship. Build is the active step. The change moves one step at a time, and a person answers the intent check before Ship.">
+        <svg viewBox="0 0 750 220" width="100%" role="img" aria-label="A five-step rail: Brief, Build, Clean, Prove, Ship. Build is the active step. The change moves one step at a time, and a person answers the intent check before Ship. Tap a step to inspect it.">
         <text x="20" y="24" class="k">ONE CHANGE · FIVE GATES</text>
 
-        <line x1="40" y1="88" x2="710" y2="88" class="link" stroke-width="1.5"/>
+        <line x1="83" y1="88" x2="667" y2="88" class="link" stroke-width="1.5"/>
+        <line id="rail-progress" x1="83" y1="88" x2="667" y2="88" class="rail-progress" stroke-dasharray="584" stroke-dashoffset="438"/>
 
-        <rect x="20" y="62" width="126" height="52" rx="10" class="node"/>
-        <text x="32" y="80" class="t-micro">01</text>
-        <text x="32" y="100" class="t-title">Brief</text>
+        <g class="rail-node is-passed" data-step="0" tabindex="0" role="button" aria-label="Brief: read the repository and lock what must stay true">
+          <rect x="20" y="62" width="126" height="52" rx="10" class="node"/>
+          <text x="32" y="80" class="t-micro">01</text>
+          <text x="32" y="100" class="t-title">Brief</text>
+          <path class="tick" d="M114 76 l5 5 l9 -11"/>
+        </g>
 
-        <rect x="166" y="62" width="126" height="52" rx="10" class="accent-soft accent"/>
-        <text x="178" y="80" class="t-micro">02</text>
-        <text x="178" y="100" class="t-title accent-fill">Build</text>
-        <circle cx="266" cy="98" r="4.5" class="accent-fill"/>
+        <g class="rail-node is-active" data-step="1" tabindex="0" role="button" aria-current="step" aria-label="Build: guard every edit against the dependency rule, core purity and compiler escapes">
+          <rect x="166" y="62" width="126" height="52" rx="10" class="node"/>
+          <text x="178" y="80" class="t-micro">02</text>
+          <text x="178" y="100" class="t-title">Build</text>
+          <path class="tick" d="M260 76 l5 5 l9 -11"/>
+        </g>
 
-        <rect x="312" y="62" width="126" height="52" rx="10" class="node"/>
-        <text x="324" y="80" class="t-micro">03</text>
-        <text x="324" y="100" class="t-title">Clean</text>
+        <g class="rail-node" data-step="2" tabindex="0" role="button" aria-label="Clean: strip slop until the scan is silent">
+          <rect x="312" y="62" width="126" height="52" rx="10" class="node"/>
+          <text x="324" y="80" class="t-micro">03</text>
+          <text x="324" y="100" class="t-title">Clean</text>
+          <path class="tick" d="M406 76 l5 5 l9 -11"/>
+        </g>
 
-        <rect x="458" y="62" width="126" height="52" rx="10" class="node"/>
-        <text x="470" y="80" class="t-micro">04</text>
-        <text x="470" y="100" class="t-title">Prove</text>
+        <g class="rail-node" data-step="3" tabindex="0" role="button" aria-label="Prove: replay seeded runs against the locked spec">
+          <rect x="458" y="62" width="126" height="52" rx="10" class="node"/>
+          <text x="470" y="80" class="t-micro">04</text>
+          <text x="470" y="100" class="t-title">Prove</text>
+          <path class="tick" d="M552 76 l5 5 l9 -11"/>
+        </g>
 
-        <rect x="604" y="62" width="126" height="52" rx="10" class="node"/>
-        <text x="616" y="80" class="t-micro">05</text>
-        <text x="616" y="100" class="t-title">Ship</text>
+        <g class="rail-node" data-step="4" tabindex="0" role="button" aria-label="Ship: a person answers the intent check before the change leaves">
+          <rect x="604" y="62" width="126" height="52" rx="10" class="node"/>
+          <text x="616" y="80" class="t-micro">05</text>
+          <text x="616" y="100" class="t-title">Ship</text>
+          <path class="tick" d="M698 76 l5 5 l9 -11"/>
+        </g>
 
-        <line x1="667" y1="114" x2="667" y2="134" stroke="var(--line-2)" stroke-dasharray="3 4"/>
-        <rect x="580" y="134" width="150" height="26" rx="13" fill="var(--bg-3)" stroke="var(--line)"/>
-        <text x="655" y="151" text-anchor="middle" class="t-micro">intent check · a person</text>
+        <g id="intent" class="intent">
+          <line x1="667" y1="114" x2="667" y2="134" stroke="var(--line-2)" stroke-dasharray="3 4"/>
+          <rect class="intent-badge" x="580" y="134" width="150" height="26" rx="13" fill="var(--bg-3)" stroke="var(--line)"/>
+          <text x="655" y="151" text-anchor="middle" class="t-micro">intent check · a person</text>
+        </g>
+
+        <circle id="rail-dot" class="rail-dot" cx="83" cy="88" r="5" style="transform: translateX(146px)"/>
 
         <text x="20" y="198" class="t-micro">4 moves · pass · fail · retry · restart</text>
         <text x="430" y="198" class="t-micro">11 reachable states · forward only</text>
         </svg>
+      </div>
+      <div class="rail-ui">
+        <p class="rail-readout" aria-live="polite">
+          <strong id="rail-name">Build</strong>
+          <span id="rail-desc">Guard every edit against the dependency rule, core purity and compiler escapes.</span>
+          <code id="rail-cmd">pippy scan --agent</code>
+        </p>
+        <div class="rail-controls">
+          <button type="button" class="rail-toggle" id="rail-toggle" aria-pressed="true">Pause</button>
+          <span>Tap a step to inspect it.</span>
+        </div>
       </div>
       <figcaption>One step is active. It moves forward only, by the moves the locked spec allows.</figcaption>
     </figure>
@@ -394,17 +522,17 @@
         <rect x="20" y="44" width="180" height="38" rx="8" class="node"/>
         <text x="32" y="60" class="t-sub" font-weight="600">Terminal</text>
         <text x="32" y="74" class="t-micro">pippy step pass</text>
-        <path d="M200 63 H252" class="link" stroke-width="1.5" marker-end="url(#a1)"/>
+        <path d="M200 63 H252" class="link flow" stroke-width="1.5" marker-end="url(#a1)"/>
 
         <rect x="20" y="92" width="180" height="38" rx="8" class="node"/>
         <text x="32" y="108" class="t-sub" font-weight="600">Agent hook</text>
         <text x="32" y="122" class="t-micro">pippy hook claude</text>
-        <path d="M200 111 H252" class="link" stroke-width="1.5" marker-end="url(#a1)"/>
+        <path d="M200 111 H252" class="link flow" stroke-width="1.5" marker-end="url(#a1)"/>
 
         <rect x="20" y="140" width="180" height="38" rx="8" class="node"/>
         <text x="32" y="156" class="t-sub" font-weight="600">MCP tool</text>
         <text x="32" y="170" class="t-micro">factory_advance</text>
-        <path d="M200 159 H252" class="link" stroke-width="1.5" marker-end="url(#a1)"/>
+        <path d="M200 159 H252" class="link flow" stroke-width="1.5" marker-end="url(#a1)"/>
 
         <rect x="20" y="188" width="180" height="38" rx="8" class="node" stroke-dasharray="4 4"/>
         <text x="32" y="204" class="t-sub" font-weight="600">Studio page</text>
@@ -417,7 +545,7 @@
         <text x="358" y="164" text-anchor="middle" class="t-micro">same gates</text>
         <text x="358" y="180" text-anchor="middle" class="t-micro">same refusals</text>
 
-        <path d="M456 135 H496" class="link" stroke-width="1.5" marker-end="url(#a1)"/>
+        <path d="M456 135 H496" class="link flow" stroke-width="1.5" marker-end="url(#a1)"/>
 
         <rect x="504" y="74" width="226" height="122" rx="12" class="node"/>
         <text x="520" y="100" class="t-sub" font-weight="600">the five-step machine</text>
@@ -550,5 +678,105 @@
   </div>
 </footer>
 
+<script>
+(function () {
+  var STEPS = [
+    { name: "Brief", desc: "Read the repository and lock what must stay true.", cmd: "pippy init" },
+    { name: "Build", desc: "Guard every edit against the dependency rule, core purity and compiler escapes.", cmd: "pippy scan --agent" },
+    { name: "Clean", desc: "Strip slop until the scan is silent.", cmd: "pippy scan --agent" },
+    { name: "Prove", desc: "Run seeded simulation and every allowed transition against the locked spec.", cmd: "pippy prove" },
+    { name: "Ship", desc: "A person answers the intent check before the change leaves.", cmd: "person · pippy intent --yes" },
+  ];
+  var CENTERS = [83, 229, 375, 521, 667];
+  var TRACK = 584; // 667 - 83, the rail length in viewBox units
+  var DONE = STEPS.length; // sentinel index: every step passed
+
+  var figure = document.getElementById("rail-figure");
+  var nodes = Array.prototype.slice.call(figure.querySelectorAll(".rail-node"));
+  var progress = document.getElementById("rail-progress");
+  var dot = document.getElementById("rail-dot");
+  var intent = document.getElementById("intent");
+  var nameEl = document.getElementById("rail-name");
+  var descEl = document.getElementById("rail-desc");
+  var cmdEl = document.getElementById("rail-cmd");
+  var toggle = document.getElementById("rail-toggle");
+
+  var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var playing = !reduceMotion;
+  var visible = true;
+  var hovering = false;
+  var index = 1; // Build, the step at rest
+
+  function render(i) {
+    index = i;
+    nodes.forEach(function (node, n) {
+      node.classList.toggle("is-passed", n < i);
+      node.classList.toggle("is-active", n === i);
+      if (n === i) node.setAttribute("aria-current", "step");
+      else node.removeAttribute("aria-current");
+    });
+    var shown = Math.min(i, STEPS.length - 1);
+    progress.style.strokeDashoffset = String(TRACK * (1 - shown / (STEPS.length - 1)));
+    dot.style.transform = "translateX(" + (CENTERS[shown] - CENTERS[0]) + "px)";
+    intent.classList.toggle("is-waiting", i === STEPS.length - 1);
+    intent.classList.toggle("is-done", i === DONE);
+    if (i === DONE) {
+      nameEl.textContent = "Shipped";
+      descEl.textContent = "Five gates passed. The change leaves the factory.";
+      cmdEl.style.display = "none";
+    } else {
+      nameEl.textContent = STEPS[i].name;
+      descEl.textContent = STEPS[i].desc;
+      cmdEl.textContent = STEPS[i].cmd;
+      cmdEl.style.display = "";
+    }
+  }
+
+  function syncToggle() {
+    toggle.textContent = playing ? "Pause" : "Play";
+    toggle.setAttribute("aria-pressed", String(playing));
+  }
+
+  function setPlaying(value) {
+    playing = value;
+    syncToggle();
+  }
+
+  toggle.addEventListener("click", function () { setPlaying(!playing); });
+  figure.addEventListener("mouseenter", function () { hovering = true; });
+  figure.addEventListener("mouseleave", function () { hovering = false; });
+  document.addEventListener("visibilitychange", function () { visible = !document.hidden; });
+
+  nodes.forEach(function (node, n) {
+    function pick() {
+      setPlaying(false);
+      render(n);
+    }
+    node.addEventListener("click", pick);
+    node.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        pick();
+      }
+    });
+  });
+
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      visible = entries[0].isIntersecting && !document.hidden;
+    }, { threshold: 0.2 }).observe(figure);
+  }
+
+  // The loop only ever changes state; CSS transitions do the moving.
+  // It pauses off-screen, on hover and when the tab is hidden.
+  (function loop() {
+    if (playing && visible && !hovering) render(index >= DONE ? 0 : index + 1);
+    setTimeout(loop, index === STEPS.length - 1 || index === DONE ? 2400 : 1700);
+  })();
+
+  render(1);
+  syncToggle();
+})();
+</script>
 </body>
 </html>

@@ -16,3 +16,10 @@ Exit `0` means pass, `2` means blocked or a broken spec lock, `1` means an error
 
 With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block` and `ship_check` prompts follow this loop.
 <!-- pippy-factory: end -->
+
+## This repository: GitHub Pages
+
+- The site is `docs/index.html`, served at https://chindanainakub.github.io/pippy-factory/ .
+- A change to `src/`, `README.md` or `package.json` updates `docs/index.html` in the same commit, so the page stays true to the code.
+- A change with no site update states why in the commit trailer: `Site-Skip: <reason>`. CI refuses the change without a `docs/` touch or that trailer.
+- `test/site.test.ts` fails when the steps, counts or dependencies on the page drift from `.pippy/spec.json` and `package.json`. Run `npm run check` before Ship.

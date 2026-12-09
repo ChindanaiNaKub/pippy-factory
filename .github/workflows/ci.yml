@@ -13,11 +13,26 @@ jobs:
         node-version: [22, 24]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
       - run: npm ci
+      - name: Site stays in step with user-visible changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then exit 0; fi
+          changed=$(git diff --name-only "$BASE_SHA" "${{ github.sha }}")
+          if printf '%s\n' "$changed" | grep -Eq '^src/|^README\.md$|^package\.json$'; then
+            if ! printf '%s\n' "$changed" | grep -Eq '^docs/'; then
+              if git log --format=%B "$BASE_SHA".."${{ github.sha }}" | grep -q 'Site-Skip:'; then exit 0; fi
+              echo "::error::User-visible code changed without a docs/ update. Update docs/index.html (GitHub Pages), or add a 'Site-Skip: <reason>' trailer to the commit."
+              exit 1
+            fi
+          fi
       - run: npm run check
 
   pippy:
