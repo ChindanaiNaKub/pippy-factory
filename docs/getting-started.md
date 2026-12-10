@@ -97,6 +97,8 @@ pippy scan [--diff]      every sensor on the whole project, or on what changed
   --staged                 only what is staged for commit
   --base <ref>             only what this branch adds over a ref
   --json                   every finding, for an agent
+  --strict                 restore the old answer (every historically blocking rule stops);
+                           scan, glance, watch, step, prove and hook accept it
 pippy spec show          print the locked spec
 pippy spec verify        check the spec against its lock
 pippy spec lock          re-lock after a reviewed change

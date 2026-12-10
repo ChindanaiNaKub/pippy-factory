@@ -4,7 +4,7 @@ Back to the [front door](../README.md).
 
 `pippy prove` is the gate that catches what a green test suite hides. It runs its
 checks over the locked spec and the whole-project scan, and prints one verdict.
-A blocking sensor finding blocks prove, so Ship cannot pass over a violation.
+A sensor finding the stopping policy names blocks prove, so Ship cannot pass over a stopped violation; every other finding is advice beside the verdict.
 Prove also runs the locked native commands (typecheck, build and test when the
 spec carries them), cached by tree plus spec digest in `.pippy/native.json`, so
 a repeat prove on an unchanged tree does not re-run the suite:
@@ -49,7 +49,9 @@ The first run takes `--seed` exactly as given and later runs append `#1`, `#2`, 
 re-running with the printed seed repeats the same failure first.
 
 `pippy prove` also blocks a spec edited after it was locked, a re-lock that weakens
-a gate, and a change that deletes a test file or removes assertions from one. A spec
+a gate, and a change that deletes a test file or removes assertions from one when
+the stopping policy names `test/deleted` or `test/weakened` (by default those
+advise, and prove prints them as advice lines). A spec
 a project adds for the first time is not tampering: there is no earlier locked
 version to weaken.
 

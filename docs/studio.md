@@ -42,7 +42,7 @@ answers `403`.
 
 ## The page
 
-One verdict sits at the top: clean or blocked, the current step and its number of
+One verdict sits at the top: clean, needs a look or blocked, the current step and its number of
 five, the revision, the file count and the short spec digest. Four panels follow:
 
 - **Machine** — the five steps with their statuses, and the actions `advance()`
