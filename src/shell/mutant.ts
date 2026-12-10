@@ -3,6 +3,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, wri
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { applyMutant, BUILTIN_MUTANTS, type Mutant, type MutantOutcome } from '../core/index.js';
+import { projectCommandEnvironment } from './git.js';
 
 const MUTANT_TIMEOUT_MS = 180_000;
 const EXCLUDED = new Set(['.git', 'node_modules', 'dist', '.pippy']);
@@ -49,7 +50,7 @@ function runOne(copy: string, testCommand: string, mutant: Mutant): MutantOutcom
   try {
     // A runner left inside `node --test` passes NODE_TEST_CONTEXT down; a nested
     // discovery run would then exit 0 without running any test file at all.
-    const env: NodeJS.ProcessEnv = { ...process.env, PIPPY_NATIVE_TREE: 'mutant-copy', CI: '1' };
+    const env: NodeJS.ProcessEnv = { ...projectCommandEnvironment(process.env), PIPPY_NATIVE_TREE: 'mutant-copy', CI: '1' };
     delete env['NODE_TEST_CONTEXT'];
     const run = spawnSync(testCommand, {
       shell: true, cwd: copy, encoding: 'utf8', timeout: MUTANT_TIMEOUT_MS, env,
