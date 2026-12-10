@@ -34,6 +34,7 @@ describe('pippy scan end to end', () => {
     const result = run(root, 'scan');
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /pippy scan · needs a look · 0 stopping findings · \d+ advisory/);
+    assert.match(result.stdout, /! src\/core\/order\.ts:1 boundary\/import/);
     assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
   });
 

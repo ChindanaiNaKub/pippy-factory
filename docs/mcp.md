@@ -35,9 +35,10 @@ costs later, its good example and the question to ask, from the same rule
 table as `pippy explain <rule-id>`, so the prompt and the terminal cannot
 drift apart. It also serves `pippy://context` and
 `pippy://status` as resources. A tool that cannot answer says so as an error
-result; a blocked change is an ordinary answer, because an agent should read the
-repair, not a failure.
+result; a change that needs a look is an ordinary answer, because an agent should read the
+advice, not a failure.
 
-`factory_advance` runs the same gates as `pippy step`: an untrusted trace, an
-uncleared proof and an unanswered intent check all refuse the move and leave the
-saved state untouched, so an agent cannot skip a gate by asking over MCP.
+`factory_advance` runs the same gates as `pippy step`: an untrusted trace, a
+stopping scan finding, an uncleared proof and an unanswered intent check all
+refuse the move and leave the saved state untouched, so an agent cannot skip a
+gate by asking over MCP. Advisory findings never refuse the move.

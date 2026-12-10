@@ -113,10 +113,16 @@ describe('the CLI speaks advice by default', () => {
     assert.match(empty.stdout, /needs a look/);
   });
 
-  it('writes the secret-only default policy at init', () => {
+  it('writes the secret-only default policy at init and keeps a declared one on re-brief', () => {
     const root = briefed('init-review');
     const review = JSON.parse(readFileSync(join(root, '.pippy', 'review.json'), 'utf8')) as { stops: string[] };
     assert.deepEqual(review.stops, ['integrity/secret']);
+
+    writeFileSync(join(root, '.pippy', 'review.json'), JSON.stringify({ stops: ['boundary/import'] }));
+    const rebriefed = run(root, 'init', '--force', '--no-adapters');
+    assert.equal(rebriefed.status, 0, rebriefed.stderr);
+    const kept = JSON.parse(readFileSync(join(root, '.pippy', 'review.json'), 'utf8')) as { stops: string[] };
+    assert.deepEqual(kept.stops, ['boundary/import']);
   });
 
   it('still refuses a tampered spec lock and a missing intent answer', () => {

@@ -106,7 +106,7 @@ pippy adapters [--all]  wire the agents installed here, or all of them with --al
   --remove                 restore hooks and drop only pippy's own entries
 pippy doctor [--json]    one line per agent with the command that fixes it; exit 2 if a fix is needed
 pippy mcp                the Model Context Protocol server on stdio
-pippy hook [agent] [event]  the gate an agent hook calls; exit 2 blocks
+pippy hook [agent] [event]  the gate an agent hook calls; exit 2 only for a stopping rule, refused evidence, a tampered lock or a failed proof
 pippy prove [options]    simulate, check every transition and the recorded trace
   --seed <seed>            the seed to run (default pippy); a failing seed replays
   --runs <n>               how many seeds to try (default 8)
@@ -120,4 +120,4 @@ pippy studio [--port <n>] [--open] [--json]
                         the read-only local page at 127.0.0.1:4321
 ```
 
-Exit codes: `0` ready, `1` error, `2` blocked or spec tampered.
+Exit codes: `0` ready (advice included), `1` error, `2` stopped by a named rule, refused evidence or a tampered spec.

@@ -30,7 +30,11 @@ the checker that really owns the rule - the source scan, the diff check or the
 prover - against it. Each RED proof must find exactly that rule at the planted
 line; each gate also runs a GREEN proof on clean input. `pippy prove` prints
 `33/33 RED · 3/3 GREEN · 0 gaps`, so a blind sensor cannot pass on a project that
-happens to have no violations.
+happens to have no violations. Sensor findings block the proof only when the
+stopping policy (`.pippy/review.json`, or `--strict`) names their rule; the
+rest never refuse the proof, and `pippy scan` and `pippy glance` report them
+as advice. Prove itself prints advice lines only for diff tamper findings
+it does not block on.
 
 A failing run prints the seed that replays it:
 

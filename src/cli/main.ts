@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_ACTIONS,
@@ -300,7 +300,8 @@ function initCommand(root: string, options: CliOptions): number {
   const lock = createSpecLock(spec);
   writeJson(paths.spec, spec);
   writeJson(paths.lock, lock);
-  writeJson(paths.review, { stops: ['integrity/secret'] });
+  // A declared stopping policy is the project's own; a re-brief never resets it.
+  if (!existsSync(paths.review)) writeJson(paths.review, { stops: ['integrity/secret'] });
   writeJson(paths.context, project.context);
 
   const step = stepDefinition('brief');
@@ -479,7 +480,7 @@ function scanCommand(root: string, options: CliOptions): number {
     if (verdict === 'refuse') for (const reason of reasons.slice(0, 4)) write(`  ${reason}`);
     for (const line of agentDiagnostics(findings)) write(line);
   } else {
-    writeScan(counts, findings, files, layers.kind, verdict, reasons);
+    writeScan(counts, findings, files, layers.kind, verdict, reasons, stops);
   }
   return verdict === 'blocked' || verdict === 'refuse' ? 2 : 0;
 }
@@ -537,6 +538,7 @@ function writeScan(
   kind: string,
   verdict: string,
   reasons: readonly string[],
+  stops: readonly string[],
 ): void {
   const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
   write(`pippy scan · ${verdict} · ${plural(counts.blocking, 'stopping finding')} · ${counts.warnings} advisory · ${files} files · ${kind}`);
@@ -545,7 +547,7 @@ function writeScan(
   const shown = findings.slice(0, refused ? 2 : findings.length > 3 ? 2 : 3);
   for (const entry of shown) {
     const voice = ruleVoice(entry.rule);
-    write(`  ${entry.severity === 'block' ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message} · why: ${voice.why} · ${voice.horizon}`);
+    write(`  ${stops.includes(entry.rule) ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message} · why: ${voice.why} · ${voice.horizon}`);
   }
   if (!refused && findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
 }

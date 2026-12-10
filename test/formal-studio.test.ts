@@ -8,6 +8,7 @@ import {
   intentPrompt,
   transition,
   verifyIntent,
+  studioHtml,
   studioView,
   type AdvanceGates,
   type FactoryAction,
@@ -131,6 +132,8 @@ describe('formal: studio view shows only moves advance() accepts', () => {
     assert.equal(view.verdict, 'needs a look');
     assert.equal(view.change.blocking, 0);
     assert.equal(view.change.findings[0]?.path, 'src/core/a.ts');
+    assert.deepEqual(view.change.stops, ['integrity/secret']);
+    assert.match(studioHtml(view), /badge warn">advice</);
   });
 });
 

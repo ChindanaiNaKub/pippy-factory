@@ -263,7 +263,7 @@ describe('pippy prove end to end', () => {
     assert.match(result.stdout, /saved state is at revision 4 but the trace ends at revision 1/);
   });
 
-  it('keeps the Prove step shut while the proof fails', () => {
+  it('advises a deleted test at the Prove step until the policy names it', () => {
     const root = briefed('gate');
     run(root, 'step', 'pass');
     run(root, 'step', 'pass');
@@ -272,16 +272,26 @@ describe('pippy prove end to end', () => {
     const testPath = join(root, 'test', 'order.test.ts');
     rmSync(testPath);
 
-    const blocked = run(root, 'step', 'pass');
-    assert.equal(blocked.status, 2);
-    assert.match(blocked.stderr, /prove did not pass, so the step stays at Prove/);
-    assert.match(blocked.stderr, /test\/deleted/);
-    assert.match(run(root, 'step', 'status').stdout, /Prove \(active\)/);
-
-    writeFileSync(testPath, 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n');
+    // By default test/deleted is advice: the step passes and prove prints it as such.
+    const advised = run(root, 'prove');
+    assert.equal(advised.status, 0, advised.stdout + advised.stderr);
+    assert.match(advised.stdout, /advice · test\/deleted/);
     const advanced = run(root, 'step', 'pass');
     assert.equal(advanced.status, 0, advanced.stderr);
     assert.match(advanced.stdout, /Ship \(active\)/);
+
+    // Naming the rule makes the same tamper stop the proof and the step.
+    writeFileSync(join(root, '.pippy', 'review.json'), JSON.stringify({ stops: ['test/deleted'] }));
+    const blocked = run(root, 'step', 'pass');
+    assert.equal(blocked.status, 2);
+    assert.match(blocked.stderr, /prove did not pass, so the step stays at Ship/);
+    assert.match(blocked.stderr, /test\/deleted/);
+    assert.match(run(root, 'step', 'status').stdout, /Ship \(active\)/);
+
+    writeFileSync(testPath, 'import assert from "node:assert/strict";\nassert.equal(1, 1);\n');
+    const intentStop = run(root, 'step', 'pass');
+    assert.equal(intentStop.status, 2);
+    assert.match(intentStop.stderr, /ship needs the intent check/);
   });
 
   it('blocks an edited state whose recorded trace was deleted', () => {

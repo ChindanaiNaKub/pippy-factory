@@ -258,7 +258,7 @@ function blockersOf(proof: Proof): string[] {
     const where = violation.index >= 0 ? `.pippy/trace.jsonl:${violation.index + 1} · ` : '';
     reasons.push(`${violation.rule} · ${where}${violation.reason}`);
   }
-  for (const finding of proof.tamper) {
+  for (const finding of proof.tamper.filter((entry) => proof.stops.includes(entry.rule))) {
     reasons.push(`${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
   }
   for (const reason of proof.scanRefused) reasons.push(`evidence refused · ${reason}`);
@@ -302,6 +302,10 @@ function linesOf(proof: Proof, options: ProveOptions): string[] {
   const rules = `  rules proven · ${proofSummary(proof.proofs)}`;
   if (verdict === 'pass') {
     const lines = [head, rules];
+    // Tamper findings the policy does not name are advice here too, not a refusal.
+    for (const finding of proof.tamper.filter((entry) => !proof.stops.includes(entry.rule)).slice(0, 2)) {
+      lines.push(`  advice · ${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
+    }
     if (proof.mutants.some((outcome) => outcome.applied)) lines.push(mutantSummary(proof));
     lines.push(`  seed '${report.seed}' · replay with pippy prove --seed ${report.seed}`);
     return lines;
@@ -342,6 +346,7 @@ function payloadOf(proof: Proof, options: ProveOptions): unknown {
     failingSequence: report.failingSequence ?? null,
     trace: proof.trace,
     tamper: proof.tamper,
+    tamperAdvice: proof.tamper.filter((entry) => !proof.stops.includes(entry.rule)),
     scan: { blocking: proof.scan.length, findings: proof.scan },
     stops: proof.stops,
     native: { commands: proof.native.results.map((result) => result.id), results: proof.native.results },

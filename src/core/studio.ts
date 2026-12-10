@@ -39,6 +39,7 @@ export interface StudioView {
     readonly blocking: number;
     readonly warnings: number;
     readonly findings: readonly Finding[];
+    readonly stops: readonly string[];
   };
   readonly proof: StudioProofView;
   readonly trace: {
@@ -102,7 +103,7 @@ export function studioView(input: StudioInputs): StudioView {
     spec: shortDigest(input.digest),
     machine,
     allowedActions,
-    change: { blocking: counts.blocking, warnings: counts.warnings, findings: input.findings },
+    change: { blocking: counts.blocking, warnings: counts.warnings, findings: input.findings, stops: input.stops ?? DEFAULT_STOPPING_RULES },
     proof: input.proof,
     trace: { moves: input.trace, last: input.trace.at(-1) },
     intent: input.intent,
@@ -186,7 +187,7 @@ function changePanel(view: StudioView): string {
   const rows = shown
     .map(
       (entry) =>
-        `<li><span class="badge ${entry.severity}">${entry.severity}</span><div><div class="fl"><code>${escapeHtml(entry.path)}:${entry.line}</code><strong>${escapeHtml(entry.rule)}</strong></div><div class="muted fm">${escapeHtml(entry.message)}</div></div></li>`,
+        `<li><span class="badge ${view.change.stops.includes(entry.rule) ? 'block' : 'warn'}">${view.change.stops.includes(entry.rule) ? 'stops' : 'advice'}</span><div><div class="fl"><code>${escapeHtml(entry.path)}:${entry.line}</code><strong>${escapeHtml(entry.rule)}</strong></div><div class="muted fm">${escapeHtml(entry.message)}</div></div></li>`,
     )
     .join('');
   const head = `<p>${view.change.blocking} stopping · ${view.change.warnings} advisory · ${view.files} files</p>`;

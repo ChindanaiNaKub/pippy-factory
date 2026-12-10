@@ -19,8 +19,9 @@ replace your agent or call a service. Everything runs on the local machine.
    lines that are right for this change and weigh the rest; a finding advises
    by default and does not refuse the step. Only a rule named in
    `.pippy/review.json` stops a change (by default only `integrity/secret`),
-   and `--strict` on any command restores the old answer where every
-   historically blocking rule stops. Exit 0 is ready, advice included; exit 2
+   and `--strict` on scan, glance, watch, step, prove or hook restores the old
+   answer where every historically blocking rule stops (other commands,
+   including studio, take no `--strict`). Exit 0 is ready, advice included; exit 2
    means a stopping finding, refused evidence or a tampered spec lock.
 4. Run `pippy prove`. A blocked proof prints the seed and the replay command.
 5. Ask a person to answer the intent check with `pippy intent --yes` or

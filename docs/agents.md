@@ -17,7 +17,7 @@ pippy doctor [--json]   # what each agent has wired, and the command that fixes 
 pippy adapters --agent claude   # add the CLAUDE.md import when Claude Code needs it
 pippy mcp               # speak MCP on stdio: six tools, four prompts, two resources
 pippy explain <rule-id>   # why one rule matters, for a person reading agent code
-pippy hook <agent>      # what a lifecycle hook calls; exit 2 blocks the change
+pippy hook <agent>      # what a lifecycle hook calls; exit 2 only when a stopping rule or a failed proof blocks
 pippy hook claude SessionStart  # the four-chunk card as hook JSON, no gate
 ```
 
@@ -41,7 +41,7 @@ pippy marker, leaving everything you wrote untouched.
 | GitHub Copilot | the same `.mcp.json` server (the CLI reads workspace `.mcp.json`) and `.github/copilot-instructions.md` when no instructions file exists |
 | Anything else | `AGENTS.md` rules; `.git/hooks/pre-commit` and `pre-push` when the project is a git repository |
 
-Every agent reads one contract in `AGENTS.md`: read `pippy glance`, edit, run `pippy scan --agent` until it prints nothing, run `pippy prove`, ask a person to answer the intent check before Ship, then pass the step. Exit `0` means pass, `2` means blocked, and silence from a hook means the edit passed. The Cursor rule, the Codex skill, the OpenCode and Cursor commands and the Claude skill are generated from that same text and name the six tools the server really serves, so they cannot drift. Claude Code reads `AGENTS.md` only when a project has no `CLAUDE.md`, so a fresh project gets a one-line `CLAUDE.md` that imports it; a `CLAUDE.md` you already wrote is left alone.
+Every agent reads one contract in `AGENTS.md`: read `pippy glance`, edit, run `pippy scan --agent` and weigh each line with its why and ask, run `pippy prove`, ask a person to answer the intent check before Ship, then pass the step. Exit `0` means ready (advice included), and `2` means a stopping finding, refused evidence or a broken spec lock. The Cursor rule, the Codex skill, the OpenCode and Cursor commands and the Claude skill are generated from that same text and name the six tools the server really serves, so they cannot drift. Claude Code reads `AGENTS.md` only when a project has no `CLAUDE.md`, so a fresh project gets a one-line `CLAUDE.md` that imports it; a `CLAUDE.md` you already wrote is left alone.
 
 The Claude Code plugin lives under `.claude/skills/pippy-factory/`, which Claude Code loads from a repository without a marketplace or an install step. Its `SessionStart` hook returns the four-chunk card as `hookSpecificOutput.additionalContext`, so the model reads the factory state before its first turn. The hook is a context injection, not a gate; the PostToolUse and Stop hooks in `.claude/settings.json` still enforce the edit and proof gates. A standalone copy of the plugin is in `plugins/claude-code/` for `claude --plugin-dir`. Every native file is written only when absent, and removal deletes only the bytes pippy wrote.
 
@@ -75,7 +75,7 @@ instead of trusting it blindly.
 A hook is a command whose exit code is the whole conversation:
 
 ```
-pippy hook claude      # PostToolUse: scan the change, exit 2 when it blocks
+pippy hook claude      # PostToolUse: scan the change, exit 2 only when a stopping rule blocks
 pippy hook claude      # Stop: run the proof and the whole-project scan
 pippy hook claude SessionStart  # print the card as JSON context, never block
 ```

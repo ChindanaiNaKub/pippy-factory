@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { CLEAN_ENV } from './helpers/clean-path.js';
@@ -28,6 +28,13 @@ const GEMINI_SETTINGS = '.gemini/settings.json';
 describe('native agent depth', () => {
   after(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
+  });
+
+  it('keeps the shipped plugin skill copy byte for byte generated', () => {
+    const repoCopy = resolve(dirname(fileURLToPath(import.meta.url)), '../../plugins/claude-code/skills/pippy/SKILL.md');
+    const generated = claudePluginFiles().find((file) => file.path.endsWith('skills/pippy/SKILL.md'));
+    assert.ok(generated !== undefined, 'the plugin generator writes a skill');
+    assert.equal(readFileSync(repoCopy, 'utf8'), generated.text);
   });
 
   it('wires a Claude plugin with a skill, a SessionStart hook and a portable server', () => {

@@ -8,7 +8,7 @@ Thank you for helping build `pippy-factory`.
 
 - **`src/core/` (Deterministic Core):** Pure state transitions, canonical hashing, spec-lock verification, context inference, adaptive layer classification, the source lexer, every sensor, and the seeded simulator with its in-memory shell and diff-tamper rules. Never import `node:fs`, `node:child_process`, `node:net`, or read `Date.now()`, `Math.random()`, `process.env`, or `fetch` inside `src/core/`. pippy scans itself, so a leak in Core fails `npm run check` through `pippy scan`.
 - **`src/shell/` (Non-Deterministic Shell):** Filesystem scanning, `.pippy/` persistence (spec, state, the recorded trace and the intent answer), git diff reading, and the wall clock the watch strip shows.
-- **`src/cli/` (CLI Entrypoint):** Argument parsing, exit codes (`0` ready, `1` error, `2` blocked/tampered), stdout/stderr wiring, the one `advance()` every surface moves through, the agent adapters and the MCP server.
+- **`src/cli/` (CLI Entrypoint):** Argument parsing, exit codes (`0` ready, advice included, `1` error, `2` stopped by a named rule, refused evidence or a tampered lock), stdout/stderr wiring, the one `advance()` every surface moves through, the agent adapters and the MCP server.
 
 Inner layers never depend on outer layers: `cli -> shell -> core`.
 
@@ -24,9 +24,14 @@ npm run check
 ## Pull Request Expectations
 
 1. Keep `src/core/` pure and deterministic.
-2. A rule's severity and its one-line repair live only in `src/core/findings.ts`;
-   a new sensor returns `Finding`s and states its rule there, so "does this stop
-   an agent?" and "what do I do next?" have one answer each.
+2. A rule's severity, its one-line repair and its voice live only in `src/core/findings.ts`;
+   a new sensor returns `Finding`s and states its rule there, so "what do I do
+   next?" and "why does this matter?" have one answer each. Whether a finding
+   stops a change is not the table's answer: the stopping policy
+   (`effectiveStoppingRules` there, fed by `.pippy/review.json`) decides — by
+   default only `integrity/secret` stops, and `--strict` restores the
+   severity answer. Severity now only records which rules blocked before the
+   advice-first default.
 3. Sensors are pure functions over file text: they take lexed sources, never read
    the disk, and a test plants a violation as a string and asserts the rule and line.
 4. Add or update tests in `test/` for every state invariant, spec-lock rule, sensor change, or proof result.

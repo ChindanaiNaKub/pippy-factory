@@ -1,4 +1,4 @@
-import { DEFAULT_STOPPING_RULES, type Finding, type RuleDefinition } from './findings.js';
+import { DEFAULT_STOPPING_RULES, isStoppingRule, type Finding, type RuleDefinition } from './findings.js';
 
 /** A gate answers one question about one body of evidence. */
 export type GateVerdict = 'pass' | 'needs a look' | 'fail' | 'refuse';
@@ -77,7 +77,7 @@ export function gateVerdict(
   stops: readonly string[] = DEFAULT_STOPPING_RULES,
 ): GateVerdict {
   if (refusalReasons(result.evidence).length > 0) return 'refuse';
-  if (result.findings.some((entry) => stops.includes(entry.rule))) return 'fail';
+  if (result.findings.some((entry) => isStoppingRule(entry.rule, stops))) return 'fail';
   if (result.findings.length === 0) return 'pass';
   return result.findings.some((entry) => entry.severity === 'block') ? 'needs a look' : 'pass';
 }

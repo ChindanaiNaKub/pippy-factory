@@ -579,10 +579,10 @@ export function countFindings(
   findings: readonly Finding[],
   stops: readonly string[] = DEFAULT_STOPPING_RULES,
 ): FindingCounts {
-  const blocking = findings.filter((entry) => stops.includes(entry.rule)).length;
+  const blocking = findings.filter((entry) => isStoppingRule(entry.rule, stops)).length;
   // Advice from a rule that once blocked asks for a look; a warn-tier rule
   // alone still reads clean, exactly as it did before the stance changed.
-  const advised = findings.some((entry) => entry.severity === 'block' && !stops.includes(entry.rule));
+  const advised = findings.some((entry) => entry.severity === 'block' && !isStoppingRule(entry.rule, stops));
   const verdict: FindingVerdict = blocking > 0 ? 'blocked' : advised ? 'needs a look' : 'clean';
   return { blocking, warnings: findings.length - blocking, verdict };
 }
