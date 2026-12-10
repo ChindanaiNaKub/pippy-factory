@@ -14,6 +14,7 @@ export interface PippyPaths {
   readonly intent: string;
   readonly native: string;
   readonly review: string;
+  readonly layers: string;
 }
 
 export function pippyPaths(root: string): PippyPaths {
@@ -28,6 +29,7 @@ export function pippyPaths(root: string): PippyPaths {
     intent: join(dir, 'intent.json'),
     native: join(dir, 'native.json'),
     review: join(dir, 'review.json'),
+    layers: join(dir, 'layers.json'),
   };
 }
 

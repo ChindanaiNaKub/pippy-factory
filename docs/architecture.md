@@ -31,7 +31,13 @@ The detector chooses the depth the project needs:
 
 Either way the rule is the same: a file may import only from its own layer or an inner one.
 `pippy scan` detects the model again from the files on disk, so a file added after
-`pippy init` is still classified and checked.
+`pippy init` is still classified and checked. A project may instead declare its
+profile in `.pippy/layers.json` (`{"profile": "core-shell"}` or
+`{"profile": "clean-architecture"}`): the declaration always wins over the
+recommended model, each boundary finding names the exact edge the profile
+forbids (for example `Core -> Shell`), and those edges stop a change. With no
+declaration the recommended profile only advises, unless `.pippy/review.json`
+names `boundary/import` or `--strict` is passed.
 
 ## Agent eval
 

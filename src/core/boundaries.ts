@@ -29,7 +29,7 @@ export function checkBoundaries(sources: readonly LexedSource[], model: LayerMod
           'boundary/import',
           source.path,
           statement.line,
-          `${importer.name} imports ${imported.name} (${statement.specifier}); inner layers must not depend on outer ones, so move the call out or depend on an interface it owns.`,
+          `${importer.name} imports ${imported.name} (${statement.specifier}); ${importer.name} -> ${imported.name} is an edge the ${model.kind} profile forbids, so move the call out or depend on an interface it owns.`,
         ),
       );
     }

@@ -19,6 +19,7 @@ replace your agent or call a service. Everything runs on the local machine.
    lines that are right for this change and weigh the rest; a finding advises
    by default and does not refuse the step. Only a rule named in
    `.pippy/review.json` stops a change (by default only `integrity/secret`),
+   plus boundary edges when a profile is declared in `.pippy/layers.json`,
    and `--strict` on scan, glance, watch, step, prove or hook restores the old
    answer where every historically blocking rule stops (other commands,
    including studio, take no `--strict`). Exit 0 is ready, advice included; exit 2

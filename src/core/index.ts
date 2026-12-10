@@ -71,12 +71,16 @@ export {
   DEPENDENCY_RULES,
   LAYER_IDS_BY_KIND,
   detectLayers,
+  forbiddenLayerEdges,
   languageCounts,
   layerById,
   layerOf,
+  layersForProfile,
   layersWithLocked,
+  parseLayerProfile,
+  resolveLayers,
 } from './layers.js';
-export type { Layer, LayerId, LayerModel, LayerModelKind, SourceFile } from './layers.js';
+export type { Layer, LayerId, LayerModel, LayerModelKind, LayerProfileSource, LayerResolution, SourceFile } from './layers.js';
 
 export { commandById, inferContext } from './context.js';
 export type {

@@ -113,6 +113,25 @@ describe('the CLI speaks advice by default', () => {
     assert.match(empty.stdout, /needs a look/);
   });
 
+  it('stops boundary edges only when a profile is declared in .pippy/layers.json', () => {
+    const root = briefed('declared-profile');
+    writeFileSync(join(root, 'src', 'core', 'leak.ts'), ['import { save } from "../shell/save.js";', 'export const leak = save;'].join('\n'));
+
+    const advised = run(root, 'scan');
+    assert.equal(advised.status, 0, advised.stderr);
+    assert.match(advised.stdout, /needs a look/);
+
+    writeFileSync(join(root, '.pippy', 'layers.json'), JSON.stringify({ profile: 'core-shell' }));
+    const declared = run(root, 'scan');
+    assert.equal(declared.status, 2, declared.stdout);
+    assert.match(declared.stdout, /blocked · 1 stopping finding/);
+    assert.match(declared.stdout, /Core -> Shell is an edge the core-shell profile forbids/);
+
+    rmSync(join(root, '.pippy', 'layers.json'));
+    const withdrawn = run(root, 'scan');
+    assert.equal(withdrawn.status, 0, withdrawn.stderr);
+  });
+
   it('writes the secret-only default policy at init and keeps a declared one on re-brief', () => {
     const root = briefed('init-review');
     const review = JSON.parse(readFileSync(join(root, '.pippy', 'review.json'), 'utf8')) as { stops: string[] };

@@ -1,11 +1,12 @@
 import {
   checkTamper,
-  detectLayersOf,
   effectiveStoppingRules,
   layersWithLocked,
   mergeScopes,
   parseDiffEdits,
+  parseLayerProfile,
   parseUnifiedDiff,
+  resolveLayers,
   scanSources,
   scanVerdict,
   sourceFileOf,
@@ -37,9 +38,16 @@ export interface ScanFacts {
   readonly stops: readonly string[];
 }
 
-/** The stopping policy in force for a project: --strict, else its review.json, else the secret-only default. */
+/**
+ * The stopping policy in force: --strict, else the project's review.json,
+ * else the secret-only default. A profile declared in .pippy/layers.json is
+ * the project choosing enforcement for its boundary edges, so those stop too;
+ * a merely recommended profile stays advisory until policy names the rule.
+ */
 export function stoppingRulesFor(root: string, strict = false): readonly string[] {
-  return effectiveStoppingRules(readJson(pippyPaths(root).review), strict);
+  const stops = effectiveStoppingRules(readJson(pippyPaths(root).review), strict);
+  if (strict || stops.includes('boundary/import')) return stops;
+  return parseLayerProfile(readJson(pippyPaths(root).layers)) === undefined ? stops : [...stops, 'boundary/import'];
 }
 
 export type ScanCollection = { readonly facts: ScanFacts } | { readonly error: string };
@@ -51,11 +59,12 @@ export type ScanCollection = { readonly facts: ScanFacts } | { readonly error: s
  */
 export function collectFindings(root: string, request: ScanRequest): ScanCollection {
   const { sources, unreadable, truncated } = readSourceTexts(root);
-  // A verified locked spec pins the layer model; without one, detection is fresh.
+  // A verified locked spec pins the layer model; without one, a declared profile wins over the recommendation.
   const locked = readVerifiedSpec(pippyPaths(root));
+  const declared = readJson(pippyPaths(root).layers);
   const layers =
     'error' in locked
-      ? detectLayersOf(sources)
+      ? resolveLayers(declared, sources.map((source) => sourceFileOf(source.path, source.content))).model
       : layersWithLocked(locked.spec.layers, sources.map((source) => sourceFileOf(source.path, source.content)));
   const aliases = readPathAliases(root);
   const stops = stoppingRulesFor(root, request.strict === true);

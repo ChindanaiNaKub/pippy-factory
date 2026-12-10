@@ -102,6 +102,69 @@ export const DEPENDENCY_RULES: Readonly<Record<LayerModelKind, string>> = {
   'clean-architecture': 'A file may import only from its own layer or an inner one (rank lower or equal); inner layers never import outer.',
 };
 
+/**
+ * The profile a project declares in `.pippy/layers.json`, as `{"profile": "core-shell"}`,
+ * `{"kind": "clean-architecture"}` or a bare `"core-shell"` string. Anything else declares
+ * nothing, so a malformed file falls back to a recommendation instead of stopping on a guess.
+ */
+export function parseLayerProfile(value: unknown): LayerModelKind | undefined {
+  const candidate =
+    typeof value === 'string'
+      ? value
+      : typeof value === 'object' && value !== null
+        ? ((value as { profile?: unknown }).profile ?? (value as { kind?: unknown }).kind)
+        : undefined;
+  return candidate === 'core-shell' || candidate === 'clean-architecture' ? candidate : undefined;
+}
+
+export type LayerProfileSource = 'declared' | 'recommended';
+
+export interface LayerResolution {
+  readonly model: LayerModel;
+  readonly kind: LayerModelKind;
+  readonly source: LayerProfileSource;
+  readonly signals: readonly string[];
+}
+
+/** The model for one profile kind over today's files. */
+export function layersForProfile(kind: LayerModelKind, files: readonly SourceFile[]): LayerModel {
+  const paths = files.filter((file) => isCodeFile(file.path) && !isTestPath(file.path)).map((file) => file.path);
+  const layers = kind === 'clean-architecture' ? buildCleanLayers(paths) : buildCoreShellLayers(paths);
+  return { kind, layers, signals: [], dependencyRule: DEPENDENCY_RULES[kind] };
+}
+
+/**
+ * Resolution is a pure function of the declaration and the files, so the same
+ * inputs always give the same model. A declared profile always wins over the
+ * recommendation the brief facts support; with no declaration, detection is
+ * the recommendation and nothing is enforced beyond the stopping policy.
+ */
+export function resolveLayers(declared: unknown, files: readonly SourceFile[]): LayerResolution {
+  const profile = parseLayerProfile(declared);
+  if (profile !== undefined) {
+    const detected = detectLayers(files);
+    const base = layersForProfile(profile, files);
+    const model: LayerModel = { ...base, signals: [`declared profile ${profile} in .pippy/layers.json`, ...detected.signals] };
+    return { model, kind: profile, source: 'declared', signals: model.signals };
+  }
+  const model = detectLayers(files);
+  return { model, kind: model.kind, source: 'recommended', signals: model.signals };
+}
+
+/**
+ * Every edge a profile forbids, named as `Inner -> Outer`: an import from the
+ * first layer to the second is exactly what the boundary rule refuses.
+ */
+export function forbiddenLayerEdges(model: LayerModel): readonly string[] {
+  const edges: string[] = [];
+  for (const from of model.layers) {
+    for (const to of model.layers) {
+      if (to.rank > from.rank) edges.push(`${from.name} -> ${to.name}`);
+    }
+  }
+  return edges;
+}
+
 const INFRA_HINTS = /(^|\/)(infra(structure)?|db|database|http|server|migrations?|external|adapters?)(\/|$)/i;
 const DOMAIN_HINTS = /(^|\/)(domain|entities?|use-?cases?|application|interactors?)(\/|$)/i;
 

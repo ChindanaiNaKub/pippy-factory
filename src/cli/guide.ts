@@ -14,7 +14,7 @@ export function guideBody(): readonly string[] {
     '',
     'For every change:',
     `1. Read \`${launcherCommand('glance')}\` for the state, intent, hotspots and next command.`,
-    `2. Edit, run \`${launcherCommand('scan', '--agent')}\`, read the first repair line with its why and ask, fix it when it is right, and repeat. Advice is not a refusal; only a rule named in \`.pippy/review.json\` stops a change (by default only \`integrity/secret\`).`,
+    `2. Edit, run \`${launcherCommand('scan', '--agent')}\`, read the first repair line with its why and ask, fix it when it is right, and repeat. Advice is not a refusal; only a rule named in \`.pippy/review.json\` stops a change (by default only \`integrity/secret\`), plus boundary edges when a profile is declared in \`.pippy/layers.json\`.`,
     `3. Run \`${launcherCommand('prove')}\` and read the verdict; a failing seed replays the run.`,
     `4. At Ship, ask a person to answer the intent check with \`${launcherCommand('intent', '--yes')}\` or \`${launcherCommand('intent', '--no')}\`. Never answer it for them.`,
     `5. Pass the step with \`${launcherCommand('step', 'pass')}\` when no stopping finding stands and the proof passes; advisory findings may remain, recorded as advice to weigh.`,

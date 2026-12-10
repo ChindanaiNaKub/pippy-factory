@@ -16,6 +16,8 @@ describe('dependency rule sensor', () => {
     assert.equal(report.counts.verdict, 'needs a look');
     assert.equal(report.counts.blocking, 0);
     assert.match(report.findings[0]?.message ?? '', /Core imports Shell \(\.\.\/shell\/store\.js\)/);
+    // Intent: the finding names the exact edge the resolved profile forbids.
+    assert.match(report.findings[0]?.message ?? '', /Core -> Shell is an edge the core-shell profile forbids/);
   });
 
   it('allows the Shell to import Core and a layer to import itself', () => {

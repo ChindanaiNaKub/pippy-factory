@@ -5,7 +5,7 @@ This project runs the pippy factory: Brief, Build, Clean, Prove, Ship. One `adva
 
 For every change:
 1. Read `node .pippy/agent/pippy.mjs glance` for the state, intent, hotspots and next command.
-2. Edit, run `node .pippy/agent/pippy.mjs scan --agent`, read the first repair line with its why and ask, fix it when it is right, and repeat. Advice is not a refusal; only a rule named in `.pippy/review.json` stops a change (by default only `integrity/secret`).
+2. Edit, run `node .pippy/agent/pippy.mjs scan --agent`, read the first repair line with its why and ask, fix it when it is right, and repeat. Advice is not a refusal; only a rule named in `.pippy/review.json` stops a change (by default only `integrity/secret`), plus boundary edges when a profile is declared in `.pippy/layers.json`.
 3. Run `node .pippy/agent/pippy.mjs prove` and read the verdict; a failing seed replays the run.
 4. At Ship, ask a person to answer the intent check with `node .pippy/agent/pippy.mjs intent --yes` or `node .pippy/agent/pippy.mjs intent --no`. Never answer it for them.
 5. Pass the step with `node .pippy/agent/pippy.mjs step pass` when no stopping finding stands and the proof passes; advisory findings may remain, recorded as advice to weigh.

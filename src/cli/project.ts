@@ -1,12 +1,12 @@
 import { basename, resolve } from 'node:path';
 import {
-  detectLayers,
   hashSpec,
   inferContext,
   initialState,
   parseSpec,
   parseSpecLock,
   parseState,
+  resolveLayers,
   validateSpec,
   verifySpecLock,
   type FactorySpec,
@@ -14,7 +14,7 @@ import {
   type LayerModel,
   type RepoContext,
 } from '../core/index.js';
-import { readJson, readManifests, scanProject, type PippyPaths, type ScanResult } from '../shell/index.js';
+import { pippyPaths, readJson, readManifests, scanProject, type PippyPaths, type ScanResult } from '../shell/index.js';
 
 export interface ProjectState {
   readonly root: string;
@@ -38,7 +38,8 @@ export function loadProject(root: string): ProjectState {
   const manifests = readManifests(root);
   const name = manifests.packageJson?.name ?? basename(root);
   const context = inferContext(name, scan.files, manifests);
-  const layers = detectLayers(scan.files);
+  // A profile declared in .pippy/layers.json wins; otherwise the brief facts recommend one.
+  const layers = resolveLayers(readJson(pippyPaths(root).layers), scan.files).model;
   return { root, scan, context, layers };
 }
 
