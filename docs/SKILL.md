@@ -110,3 +110,7 @@ Set up pippy-factory in this project, new or existing:
 2. Run `pippy init` in the project root. On an existing project, check
    `git status` first and report the files init wires.
 3. Run `pippy glance`, show the person the card, then follow the loop above.
+
+## Docs index
+
+See [llms.txt](llms.txt) for one row per doc page: its question, byte cost and cheapest call.

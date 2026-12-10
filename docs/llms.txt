@@ -1,0 +1,16 @@
+# llms.txt — pippy-factory docs index
+
+One row per markdown page under docs/: page, the one question it answers, its byte cost today, and the cheapest call for that job.
+
+| page | bytes | question | cheapest call |
+|---|---:|---|---|
+| docs/agents.md | 6096 | How do I wire pippy into my agent? | pippy doctor --json |
+| docs/architecture.md | 5523 | How is pippy structured? | pippy glance |
+| docs/getting-started.md | 6211 | How do I install pippy? | pippy glance |
+| docs/improvement-research.md | 18649 | What can the system improve? | pippy bench |
+| docs/mcp.md | 2570 | How do I run the MCP server? | pippy mcp |
+| docs/prove.md | 5219 | What does prove check? | pippy prove |
+| docs/sensors.md | 3631 | What do sensors detect? | pippy scan |
+| docs/SKILL.md | 4894 | What is the pippy skill loop? | pippy glance |
+| docs/steps.md | 4265 | What are the five steps? | pippy glance |
+| docs/studio.md | 3521 | What does studio show? | pippy studio |
