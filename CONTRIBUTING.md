@@ -50,3 +50,5 @@ npm run check
 17. `eval/` may call a model only with the operator's explicit consent. Its dry-run path plants real fixtures and reads real gates without a model call, and a measured run refuses to start without `--consent`; `test/eval.test.ts` holds both.
 18. A checker composes as a Gate in `src/core/gate.ts`: its rules come from `RULES`, its check returns findings and the evidence it read, and it carries one RED proof per rule plus a GREEN proof. Every rule id has exactly one RED proof that the gate's own check reports at the planted line; `test/formal-gate.test.ts` holds that and the rule that empty, skipped or capped evidence refuses.
 19. The GitHub Pages site is `docs/index.html`. A change to `src/`, `README.md` or `package.json` updates it in the same commit; CI refuses the change without a `docs/` touch, unless a commit in the range carries a `Site-Skip: <reason>` trailer. `test/site.test.ts` holds the page to the locked steps, counts and dependency total.
+
+20. Every number in `docs/improvement-research.md` comes from a command the note names.
