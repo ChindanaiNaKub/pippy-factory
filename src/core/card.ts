@@ -87,12 +87,15 @@ export function watchStrip(input: WatchInput): string {
 }
 
 /**
- * What an agent needs to repair, at most four lines: where, which rule, and the
- * one move that clears it. A clean change prints nothing, so silence is success.
+ * What an agent needs to repair, at most four lines: where, which rule, the
+ * one move that clears it, why it matters, what it becomes later, when that
+ * lands, and the question only a person can answer. A clean change prints
+ * nothing, so silence is success.
  */
 export function agentDiagnostics(findings: readonly Finding[], limit = 4): string[] {
   return rankHotspots(findings, limit).map(
-    (hotspot) => `${hotspot.finding.path}:${hotspot.finding.line} ${hotspot.finding.rule} · ${hotspot.fix}`,
+    (hotspot) =>
+      `${hotspot.finding.path}:${hotspot.finding.line} ${hotspot.finding.rule} · ${hotspot.fix} · why: ${hotspot.why} · later: ${hotspot.later} · ${hotspot.horizon} · ask: ${hotspot.ask}`,
   );
 }
 
@@ -125,7 +128,10 @@ function hotspotsChunk(findings: readonly Finding[]): string {
   if (findings.length === 0) return 'Hotspots none · no boundary, invariant or slop finding to look at';
   const hotspots = rankHotspots(findings);
   const shown = hotspots
-    .map((hotspot) => `${hotspot.rank} ${hotspot.finding.path}:${hotspot.finding.line} ${hotspot.finding.rule}`)
+    .map((hotspot) =>
+      `${hotspot.rank} ${hotspot.finding.path}:${hotspot.finding.line} ${hotspot.finding.rule}` +
+      (hotspot.rank === 1 ? ` (${hotspot.horizon})` : ''),
+    )
     .join(' · ');
   const rest = findings.length - hotspots.length;
   return fit(`Hotspots ${shown}${rest > 0 ? ` · +${rest} more` : ''}`, CARD_WIDTH);
@@ -140,7 +146,7 @@ function nextChunk(input: CardInput, verdict: CardVerdict): string {
   const top = rankHotspots(input.findings, 1)[0];
   if (top !== undefined) {
     return fit(
-      `Next ${top.finding.path}:${top.finding.line} ${top.finding.rule} · ${top.fix} · ${lock}`,
+      `Next ${top.finding.path}:${top.finding.line} ${top.finding.rule} · ${top.fix} · ${top.ask} · ${lock}`,
       CARD_WIDTH,
     );
   }

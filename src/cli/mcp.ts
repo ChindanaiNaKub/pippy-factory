@@ -17,6 +17,7 @@ import {
   parseSpecLock,
   hashSpec,
   ruleFix,
+  ruleVoice,
   type FactoryAction,
   type McpHandlers,
   type McpToolOutcome,
@@ -163,7 +164,7 @@ function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToo
     files: collected.facts.files,
     blocking: counts.blocking,
     warnings: counts.warnings,
-    findings: findings.map((finding) => ({ ...finding, fix: ruleFix(finding.rule) })),
+    findings: findings.map((finding) => ({ ...finding, fix: ruleFix(finding.rule), ...ruleVoice(finding.rule) })),
     evidence,
     reasons,
   };

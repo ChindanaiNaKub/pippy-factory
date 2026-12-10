@@ -62,9 +62,11 @@ describe('pippy glance, watch and intent end to end', () => {
     );
     const result = run(root, 'scan', '--agent');
     assert.equal(result.status, 2, result.stderr);
+    // PIF-39 part 1: the repair line now carries why, later, horizon and the
+    // ask, still as one of at most four lines. Full coverage is rule-voice.test.ts.
     assert.equal(
       result.stdout.trimEnd(),
-      'src/core/bad.ts:2 purity/clock · pass the instant in from the shell',
+      'src/core/bad.ts:2 purity/clock · pass the instant in from the shell · why: a result that depends on the real clock cannot be replayed, so the same input gives a different answer each run · later: a failing test passes on retry, and nobody can say which run was right · breaks now · ask: which instant should this decision use, and who owns supplying it?',
     );
   });
 

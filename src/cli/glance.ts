@@ -76,6 +76,12 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
         rule: hotspot.finding.rule,
         severity: hotspot.finding.severity,
         fix: hotspot.fix,
+        why: hotspot.why,
+        later: hotspot.later,
+        horizon: hotspot.horizon,
+        ask: hotspot.ask,
+        goodExample: hotspot.goodExample,
+        badExample: hotspot.badExample,
       })),
     },
   };

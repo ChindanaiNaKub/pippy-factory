@@ -87,8 +87,9 @@ describe('the 4-chunk glance card', () => {
 
   it('ranks the boundary finding above a deeper nest and names its repair next', () => {
     const card = glanceCard(cardOf(after(), [NESTING, BOUNDARY], 'unverified'));
-    assert.match(card.chunks[2]?.text ?? '', /^Hotspots 1 src\/core\/order\.ts:1 boundary\/import · 2 src\/core\/messy\.ts:40 cognition\/nesting$/);
-    assert.match(card.chunks[3]?.text ?? '', /^Next src\/core\/order\.ts:1 boundary\/import · move the import outward or depend on an interface you own · 6 invariants · 4 transitions · spec 826b01332bb0$/);
+    assert.match(card.chunks[2]?.text ?? '', /^Hotspots 1 src\/core\/order\.ts:1 boundary\/import \(costs the next change\) · 2 src\/core\/messy\.ts:40 cognition\/nesting$/);
+    assert.match(card.chunks[3]?.text ?? '', /^Next src\/core\/order\.ts:1 boundary\/import · move the import outward or depend on an interface you own · what does Core need here/);
+    assert.ok((card.chunks[3]?.text ?? '').length <= CARD_WIDTH);
   });
 
   it('keeps only the top three hotspots and counts the rest', () => {
@@ -196,7 +197,8 @@ describe('the watch strip and the agent formatter', () => {
     ];
     const lines = agentDiagnostics(many);
     assert.equal(lines.length, 4);
-    assert.equal(lines[0], 'src/core/order.ts:1 boundary/import · move the import outward or depend on an interface you own');
+    assert.match(lines[0] ?? '', /^src\/core\/order\.ts:1 boundary\/import · move the import outward or depend on an interface you own · why: /);
+    assert.match(lines[0] ?? '', /· costs the next change · ask: what does Core need here/);
     for (const line of lines) assert.match(line, /^\S+:\d+ \S+ · \S+/);
   });
 });

@@ -11,6 +11,7 @@ import {
   parseSpec,
   parseSpecLock,
   refusalReasons,
+  ruleVoice,
   shortDigest,
   stepDefinition,
   validateSpec,
@@ -506,7 +507,8 @@ function writeScan(
   if (refused) write(`  evidence · ${reasons.join(' · ')}`);
   const shown = findings.slice(0, refused ? 2 : findings.length > 3 ? 2 : 3);
   for (const entry of shown) {
-    write(`  ${entry.severity === 'block' ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message}`);
+    const voice = ruleVoice(entry.rule);
+    write(`  ${entry.severity === 'block' ? '✕' : '!'} ${entry.path}:${entry.line} ${entry.rule} · ${entry.message} · why: ${voice.why} · ${voice.horizon}`);
   }
   if (!refused && findings.length > shown.length) write(`  … ${findings.length - shown.length} more · pippy scan --json`);
 }

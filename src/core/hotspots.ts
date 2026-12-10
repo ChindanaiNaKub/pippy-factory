@@ -1,11 +1,17 @@
-import { ruleFix, type Finding } from './findings.js';
+import { ruleFix, ruleVoice, type Finding, type RuleHorizon } from './findings.js';
 
-/** One place a person should look first, with the repair in one line. */
+/** One place a person should look first: where it is, the repair, and the rule's voice. */
 export interface Hotspot {
   /** 1 for the first place to look, then 2 and 3. */
   readonly rank: number;
   readonly finding: Finding;
   readonly fix: string;
+  readonly why: string;
+  readonly later: string;
+  readonly horizon: RuleHorizon;
+  readonly ask: string;
+  readonly goodExample: string;
+  readonly badExample: string;
 }
 
 /**
@@ -47,5 +53,5 @@ export function rankHotspots(findings: readonly Finding[], limit = 3): Hotspot[]
   );
   return ordered
     .slice(0, Math.max(0, limit))
-    .map((finding, index) => ({ rank: index + 1, finding, fix: ruleFix(finding.rule) }));
+    .map((finding, index) => ({ rank: index + 1, finding, fix: ruleFix(finding.rule), ...ruleVoice(finding.rule) }));
 }
