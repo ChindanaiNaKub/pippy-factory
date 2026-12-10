@@ -30,7 +30,7 @@ import {
   type SimulationReport,
   type TraceViolation,
 } from '../core/index.js';
-import { pippyPaths, readJson, readText, readWorkingDiff, runMutants, treeDigest, writeJson } from '../shell/index.js';
+import { pippyPaths, projectCommandEnvironment, readJson, readText, readWorkingDiff, runMutants, treeDigest, writeJson } from '../shell/index.js';
 import { collectFindings } from './scan.js';
 
 export const DEFAULT_SEED = 'pippy';
@@ -391,7 +391,7 @@ function runNativeCommands(root: string, spec: FactorySpec, digest: string): Nat
       encoding: 'utf8',
       timeout: NATIVE_TIMEOUT_MS,
       maxBuffer: 8 * 1024 * 1024,
-      env: { ...process.env, PIPPY_NATIVE_TREE: tree, CI: '1' },
+      env: { ...projectCommandEnvironment(process.env), PIPPY_NATIVE_TREE: tree, CI: '1' },
     });
     const timedOut = run.error !== undefined && (run.error as NodeJS.ErrnoException).code === 'ETIMEDOUT';
     const code = timedOut ? 124 : (run.status ?? 1);

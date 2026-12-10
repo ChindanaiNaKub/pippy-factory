@@ -25,6 +25,14 @@ a repeat prove on an unchanged tree does not re-run the suite:
    state that skips a gate is therefore blocked rather than silently accepted, and
    `pippy step restart` is the way out of a lost trace.
 
+A command prove runs never inherits the git environment a hook is handed. A push
+from a linked worktree exports `GIT_DIR` to its pre-push hook, so a suite whose
+tests make a repository of their own would commit those fixtures into the
+worktree being pushed. The locked commands and every mutant copy therefore start
+from the person's environment with `GIT_DIR`, `GIT_WORK_TREE` and their
+neighbours removed, while prove's own git reads keep them so they still read the
+project being pushed.
+
 The proof also plants one minimal violation for each of the 34 rule ids and runs
 the checker that really owns the rule - the source scan, the diff check, the
 prover or the command check - against it. Each RED proof must find exactly that rule at the planted

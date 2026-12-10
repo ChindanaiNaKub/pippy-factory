@@ -70,6 +70,36 @@ export function treeDigest(root: string): string {
   return hash.digest('hex');
 }
 
+/**
+ * The variables git can hand a hook, and with them a repository other than the
+ * one the command was run in. A push from a linked worktree exports GIT_DIR to
+ * its pre-push hook, so the suite the hook runs makes its fixture repositories
+ * inside the worktree being pushed: 159 and then 117 fixture commits once landed
+ * on a real branch that way. pippy keeps the variables for its own git reads,
+ * which must see the project, and removes them for the commands it runs to
+ * check it.
+ */
+const HOOK_GIT_VARIABLES = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+  'GIT_QUARANTINE_PATH',
+  'GIT_SHALLOW_FILE',
+  'GIT_CEILING_DIRECTORIES',
+] as const;
+
+/** The environment for a project command pippy runs: the person's, without the repository a hook passed in. */
+export function projectCommandEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = { ...environment };
+  for (const name of HOOK_GIT_VARIABLES) delete clean[name];
+  return clean;
+}
+
 /** A generated file or a wide rename can exceed spawnSync's 1 MiB default and fail as a missing repository. */
 const MAX_GIT_OUTPUT = 64 * 1024 * 1024;
 
