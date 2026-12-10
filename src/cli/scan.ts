@@ -71,7 +71,6 @@ export type ScanCollection = { readonly facts: ScanFacts } | { readonly error: s
  */
 export function collectFindings(root: string, request: ScanRequest): ScanCollection {
   const { sources, unreadable, truncated } = readSourceTexts(root);
-  // A verified locked spec pins the layer model; without one, a declared profile wins over the recommendation.
   const textAt = lineTextOf(sources);
   // The ledger is the project's declared exceptions: accepted findings are
   // quieted here, once, so scan, glance, studio and the hooks all agree.
@@ -90,6 +89,7 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
     open: openDecisions(findings, records, textAt),
     textAt,
   });
+  // A verified locked spec pins the layer model; without one, a declared profile wins over the recommendation.
   const locked = readVerifiedSpec(pippyPaths(root));
   const declared = readJson(pippyPaths(root).layers);
   const layers =
