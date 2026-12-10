@@ -21,6 +21,39 @@ describe('pippy prove end to end', () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
+  it('keeps a fixture in its own repository whatever repository git is handed', () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'pippy-hook-'));
+    const objects = mkdtempSync(join(tmpdir(), 'pippy-hook-objects-'));
+    roots.push(elsewhere, objects);
+    git(elsewhere, 'init', '-q', '--bare');
+
+    for (const handed of [
+      { name: 'GIT_DIR', value: elsewhere },
+      { name: 'GIT_WORK_TREE', value: elsewhere },
+      { name: 'GIT_OBJECT_DIRECTORY', value: join(objects, 'objects') },
+    ]) {
+      const saved = process.env[handed.name];
+      process.env[handed.name] = handed.value;
+      try {
+        const root = repo({ 'package.json': JSON.stringify({ name: 'hook-env', scripts: {} }) });
+        assert.match(fixtureTree(root), /^package\.json$/m, `${handed.name} moved the fixture's commit`);
+      } finally {
+        if (saved === undefined) delete process.env[handed.name];
+        else process.env[handed.name] = saved;
+      }
+    }
+    assert.equal(gitSucceeds(elsewhere, 'rev-parse', '--verify', 'HEAD'), false, 'the repository git was handed received no fixture commit');
+
+    const saved = process.env['GIT_DIR'];
+    process.env['GIT_DIR'] = elsewhere;
+    try {
+      assert.equal(run(briefed('hook-env'), 'prove').status, 0, 'a briefed fixture proves while git is pointed elsewhere');
+    } finally {
+      if (saved === undefined) delete process.env['GIT_DIR'];
+      else process.env['GIT_DIR'] = saved;
+    }
+  });
+
   it('proves a briefed project in two lines and names its replay command', () => {
     const root = briefed('clean');
 
@@ -405,9 +438,48 @@ describe('pippy scan --diff flags tampering with tests', () => {
   });
 });
 
+/**
+ * The variables git hands everything it runs. A pre-push hook starts the suite
+ * with GIT_DIR and its neighbours set, so a fixture that inherits them makes
+ * `git init`, `add` and `commit` act on the worktree that pushed instead of the
+ * scratch project, and pippy reads the pushing repository instead of the fixture.
+ */
+const GIT_ENVIRONMENT = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_COMMON_DIR',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+  'GIT_QUARANTINE_PATH',
+  'GIT_SHALLOW_FILE',
+  'GIT_CEILING_DIRECTORIES',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_CONFIG_COUNT',
+  'GIT_CONFIG_GLOBAL',
+  'GIT_CONFIG_SYSTEM',
+] as const;
+
+function fixtureEnvironment(): NodeJS.ProcessEnv {
+  const environment: NodeJS.ProcessEnv = { ...process.env };
+  for (const name of GIT_ENVIRONMENT) delete environment[name];
+  return environment;
+}
+
 function run(cwd: string, ...args: string[]): { status: number | null; stdout: string; stderr: string } {
-  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8', env: fixtureEnvironment() });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** The files the fixture's own repository holds in its commit. */
+function fixtureTree(root: string): string {
+  return spawnSync('git', ['ls-tree', '--name-only', 'HEAD'], { cwd: root, encoding: 'utf8', env: fixtureEnvironment() }).stdout;
+}
+
+function gitSucceeds(cwd: string, ...args: string[]): boolean {
+  return spawnSync('git', args, { cwd, encoding: 'utf8', env: fixtureEnvironment() }).status === 0;
 }
 
 /** A committed project that has been through `pippy init`, ready to prove. */
@@ -439,6 +511,6 @@ function repo(files: Readonly<Record<string, string>>): string {
 }
 
 function git(cwd: string, ...args: string[]): void {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: fixtureEnvironment() });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
 }
