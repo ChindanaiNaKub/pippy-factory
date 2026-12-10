@@ -46,12 +46,12 @@ describe('formal: empty, skipped or capped evidence is refused', () => {
 });
 
 /**
- * Rule 2 (from PIF-32's "for each of the 33 rule ids, plant a minimal
+ * Rule 2 (from PIF-32's "for each of the 34 rule ids, plant a minimal
  * violation, run the real scan, and require exactly that rule at that line",
  * plus a GREEN proof): every rule in the one rule table has one RED proof that
  * its own gate's real check reports at the planted line.
  *
- * Method: bounded check over all 33 rule ids and the three gates that own
+ * Method: bounded check over all 34 rule ids and the four gates that own
  * them. `proveGate` calls each gate's check on the fixtures; the expected set
  * is the rule table itself, which the gates never define.
  */
@@ -69,6 +69,6 @@ describe('formal: every rule proves RED and every gate proves GREEN', () => {
       }
     }
     assert.equal(proven.length, RULES.length);
-    assert.equal(RULES.length, 33);
+    assert.equal(RULES.length, 34);
   });
 });

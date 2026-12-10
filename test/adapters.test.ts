@@ -58,6 +58,10 @@ describe('pippy adapters', () => {
     assert.equal(posted[0]?.matcher, 'Read');
     assert.match(JSON.stringify(posted[1]), /hook claude/);
     assert.match(JSON.stringify((settings['hooks'] as Record<string, unknown>)['Stop']), /hook claude/);
+    const preTool = (settings['hooks'] as Record<string, { matcher?: string }[]>)['PreToolUse'] ?? [];
+    assert.equal(preTool.length, 1);
+    assert.equal(preTool[0]?.matcher, 'Bash');
+    assert.match(JSON.stringify(preTool[0]), /hook claude/);
 
     const opencode = readJson(join(root, 'opencode.json'));
     assert.equal(opencode['theme'], 'dark');
@@ -152,6 +156,8 @@ describe('pippy adapters', () => {
     assert.equal(run.status, 0, run.stderr);
     assert.equal(existsSync(join(root, '.codex/hooks.json')), false, 'one layer, one representation');
     const config = read(join(root, '.codex/config.toml'));
+    assert.match(config, /\[\[hooks\.PreToolUse\]\]/);
+    assert.match(config, /matcher = "Bash"/);
     assert.match(config, /\[\[hooks\.PostToolUse\]\]/);
     assert.match(config, /hook codex/);
     assert.match(config, /node \.pippy\/agent\/pippy\.mjs hook codex/);

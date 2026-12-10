@@ -3,6 +3,8 @@ import { relative, resolve } from 'node:path';
 import {
   agentDiagnostics,
   countFindings,
+  effectiveStoppingRules,
+  hookBypassFindings,
   parseSpec,
   parseSpecLock,
   refusalReasons,
@@ -52,6 +54,7 @@ export function runHook(
 function gate(root: string, key: string | undefined, event: string | undefined, stdin: string, strict: boolean): HookOutcome {
   const kind = hookKind(key, event, stdin);
   if (kind === 'context') return contextGate(root, strict);
+  if (kind === 'pre-tool') return preToolGate(root, stdin, strict);
 
   const paths = pippyPaths(root);
   const spec = parseSpec(readJson(paths.spec));
@@ -78,16 +81,38 @@ function contextGate(root: string, strict: boolean): HookOutcome {
 }
 
 /**
+ * A pre-tool look at a Bash command before it runs: a plain hook bypass
+ * advises one line at exit 0, and refuses at exit 2 only when the project's
+ * stopping policy names hook/bypass. Both harnesses that wire this hook
+ * (Claude Code and Codex) block the call on exit 2 with the stderr line as
+ * the reason. Any other tool, or a payload without a command, is not looked
+ * at, so the guard never slows a call it has nothing to say about.
+ */
+function preToolGate(root: string, stdin: string, strict: boolean): HookOutcome {
+  const payload = payloadRecord(stdin);
+  if (payload?.['tool_name'] !== 'Bash') return { code: 0, lines: [], notice: undefined };
+  const input = payload['tool_input'];
+  const command = typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Record<string, unknown>)['command'] : undefined;
+  if (typeof command !== 'string' || command.trim().length === 0) return { code: 0, lines: [], notice: undefined };
+  const findings = hookBypassFindings(command);
+  if (findings.length === 0) return { code: 0, lines: [], notice: undefined };
+  const stops = effectiveStoppingRules(readJson(pippyPaths(root).review), strict);
+  const lines = agentDiagnostics(findings);
+  return { code: stops.includes('hook/bypass') ? 2 : 0, lines, notice: undefined };
+}
+
+/**
  * Which gate a hook asks for. The name arrives in three places - the agent's
  * field, a git hook's own name, and the payload an agent sends - and the shim
  * passes the agent first, so a git hook's name is the second word. All three
  * are read here so no caller has to know which one carries it.
  */
-function hookKind(key: string | undefined, event: string | undefined, stdin: string): 'stop' | 'commit' | 'edit' | 'context' {
+function hookKind(key: string | undefined, event: string | undefined, stdin: string): 'stop' | 'commit' | 'edit' | 'context' | 'pre-tool' {
   const names = [key, event, payloadField(stdin, 'hook_event_name')]
     .filter((name): name is string => typeof name === 'string')
     .map((name) => name.toLowerCase());
   if (names.includes('sessionstart')) return 'context';
+  if (names.some((name) => name === 'pretooluse' || name === 'pre-tool' || name === 'pretool')) return 'pre-tool';
   if (names.includes('pre-commit')) return 'commit';
   if (names.includes('pre-push')) return 'stop';
   // Stop, SessionEnd and SubagentStop all mean the agent believes it is finished.
@@ -138,14 +163,18 @@ function oneLine(line: string, root: string): string {
   return relative(root, line);
 }
 
-function payloadField(stdin: string, field: string): string | undefined {
+function payloadRecord(stdin: string): Record<string, unknown> | undefined {
   try {
-    const value = JSON.parse(stdin) as Record<string, unknown>;
-    const found = value[field];
-    return typeof found === 'string' ? found : undefined;
+    const value = JSON.parse(stdin) as unknown;
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
+}
+
+function payloadField(stdin: string, field: string): string | undefined {
+  const found = payloadRecord(stdin)?.[field];
+  return typeof found === 'string' ? found : undefined;
 }
 
 /** The folder a hook gates: the payload's cwd when it names a real folder, otherwise this process. */

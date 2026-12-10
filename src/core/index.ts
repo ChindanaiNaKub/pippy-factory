@@ -158,6 +158,8 @@ export { isCodeSpecifier, isRelativeSpecifier, resolveSpecifier } from './resolv
 export type { PathAlias } from './resolve.js';
 
 export { checkBoundaries } from './boundaries.js';
+export { findHookBypass, hookBypassFindings } from './bypass.js';
+export type { HookBypass } from './bypass.js';
 export { checkPurity, deterministicFiles } from './purity.js';
 export { checkEscapes } from './escapes.js';
 export { checkCognitive } from './cognitive.js';
@@ -214,5 +216,5 @@ export type {
 export { BUILTIN_MUTANTS, applyMutant, parseMutantConfig } from './mutant.js';
 export type { Mutant, MutantOutcome } from './mutant.js';
 
-export { PROVER_GATE, SOURCE_GATE, TAMPER_GATE, pippyProofs } from './proofs.js';
-export type { ProverCase, SourceCheckInput, TamperInput } from './proofs.js';
+export { COMMAND_GATE, PROVER_GATE, SOURCE_GATE, TAMPER_GATE, pippyProofs } from './proofs.js';
+export type { CommandInput, ProverCase, SourceCheckInput, TamperInput } from './proofs.js';

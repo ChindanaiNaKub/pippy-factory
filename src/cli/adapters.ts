@@ -189,6 +189,7 @@ function installClaude(ctx: Context): AdapterOutcome {
 
   const settings = mergeJsonFile(ctx, join(ctx.root, '.claude', 'settings.json'), (record) => {
     const hooks = objectAt(record, 'hooks');
+    addHookGroup(hooks, 'PreToolUse', 'Bash', launcherCommand('hook', 'claude'), 30, 'claude');
     addHookGroup(hooks, 'PostToolUse', 'Edit|Write|MultiEdit', launcherCommand('hook', 'claude'), 30, 'claude');
     addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'claude'), 60, 'claude');
   });
@@ -256,6 +257,7 @@ function installCodex(ctx: Context): AdapterOutcome {
     files.push(
       mergeJsonFile(ctx, hooksPath, (record) => {
         const hooks = objectAt(record, 'hooks');
+        addHookGroup(hooks, 'PreToolUse', 'Bash', launcherCommand('hook', 'codex'), 30, 'codex');
         addHookGroup(hooks, 'PostToolUse', 'Edit|Write|apply_patch', launcherCommand('hook', 'codex'), 30, 'codex');
         addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'codex'), 60, 'codex');
       }),
@@ -547,7 +549,13 @@ function appendTomlServer(ctx: Context, path: string): FileOutcome {
 /** The inline form, for a config.toml that already declares hooks and must keep doing so in one place. */
 function appendTomlHooks(ctx: Context, path: string): FileOutcome {
   const existing = readText(path) ?? '';
-  if (existing.includes(`${MARKER}: hooks`)) return unchanged(ctx.root, path);
+  const groups: readonly (readonly [string, string | undefined])[] = [
+    ['PreToolUse', 'Bash'],
+    ['PostToolUse', 'Edit|Write|apply_patch'],
+    ['Stop', undefined],
+  ];
+  const missing = groups.filter(([event]) => !new RegExp(`^\\s*\\[\\[hooks\\.${event}[.\\]]`, 'm').test(existing));
+  if (missing.length === 0) return unchanged(ctx.root, path);
   const group = (event: string, matcher: string | undefined): string =>
     [
       '',
@@ -561,7 +569,7 @@ function appendTomlHooks(ctx: Context, path: string): FileOutcome {
       'timeout = 30',
     ].join('\n');
   const separator = existing.length === 0 || existing.endsWith('\n') ? '' : '\n';
-  const text = `${existing}${separator}${group('PostToolUse', 'Edit|Write|apply_patch')}\n${group('Stop', undefined)}\n`;
+  const text = `${existing}${separator}${missing.map(([event, matcher]) => group(event, matcher)).join('\n')}\n`;
   return writeIfChanged(ctx, path, text, existing);
 }
 
