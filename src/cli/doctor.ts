@@ -54,6 +54,7 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
         checks.push(mcpCheck(jsonServer(join(root, '.mcp.json'), ['mcpServers', 'pippy']), handshake));
         const entry = jsonHook(join(root, '.claude', 'settings.json'), 'claude');
         checks.push(hookCheck(entry));
+        checks.push(bypassGuardCheck(claudeBypassGuard(root)));
         if (entry.present && entry.launcher) checks.push(canaryCheck(root, 'claude'));
         checks.push(guideCheck(guide));
         checks.push(claudeImportCheck(root));
@@ -63,6 +64,7 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
         checks.push(mcpCheck(tomlServer(join(root, '.codex', 'config.toml'))));
         const entry = codexHooks(root);
         checks.push(hookCheck(entry));
+        checks.push(bypassGuardCheck(codexBypassGuard(root)));
         if (entry.present && entry.launcher) checks.push(canaryCheck(root, 'codex'));
         checks.push(guideCheck(guide));
         break;
@@ -71,24 +73,28 @@ export function diagnose(root: string, pathEnv = process.env.PATH ?? ''): Doctor
         checks.push(mcpCheck(jsonServer(join(root, 'opencode.json'), ['mcp', 'servers', 'pippy'])));
         checks.push(ownedFileCheck(join(root, '.opencode', 'plugins', 'pippy-factory.ts'), 'plugin'));
         checks.push(noHookCheck('plugin injects context only; no blocking hook'));
+        checks.push(noBypassGuardCheck());
         checks.push(guideCheck(guide));
         break;
       case 'cursor':
         checks.push(mcpCheck(jsonServer(join(root, '.cursor', 'mcp.json'), ['mcpServers', 'pippy'])));
         checks.push(ownedFileCheck(join(root, '.cursor', 'rules', 'pippy.mdc'), 'rule'));
         checks.push(noHookCheck('no lifecycle hook; MCP and rules only'));
+        checks.push(noBypassGuardCheck());
         checks.push(guideCheck(guide));
         break;
       case 'gemini':
         checks.push(mcpCheck(jsonServer(join(root, '.gemini', 'settings.json'), ['mcpServers', 'pippy'])));
         checks.push(geminiContextCheck(root));
         checks.push(noHookCheck('no lifecycle hook; MCP and rules only'));
+        checks.push(noBypassGuardCheck());
         checks.push(guideCheck(guide));
         break;
       case 'copilot':
         checks.push(mcpCheck(jsonServer(join(root, '.mcp.json'), ['mcpServers', 'pippy'])));
         checks.push(copilotInstructionsCheck(root));
         checks.push(noHookCheck('no lifecycle hook; MCP and rules only'));
+        checks.push(noBypassGuardCheck());
         checks.push(guideCheck(guide));
         break;
       case 'git': {
@@ -164,6 +170,62 @@ function hookCheck(entry: Entry): DoctorCheck {
 /** An agent with no pippy lifecycle hook is covered on demand, never silently. */
 function noHookCheck(detail: string): DoctorCheck {
   return { name: 'hooks', state: 'warn', detail, fixable: false };
+}
+
+/**
+ * Which agents carry the pre-tool bypass guard: only Claude Code and Codex
+ * can refuse a Bash call before it runs, so every other agent says so here
+ * instead of leaving the gap unsaid.
+ */
+function bypassGuardCheck(entry: Entry): DoctorCheck {
+  if (!entry.present) return { name: 'bypass guard', state: 'missing', detail: 'no PreToolUse Bash hook' };
+  return entry.launcher
+    ? { name: 'bypass guard', state: 'ok', detail: 'PreToolUse Bash hook wired' }
+    : { name: 'bypass guard', state: 'stale', detail: 'the PreToolUse hook points at a fixed CLI path' };
+}
+
+function noBypassGuardCheck(): DoctorCheck {
+  return { name: 'bypass guard', state: 'warn', detail: 'no pre-tool hook; a Bash bypass is never seen before it runs', fixable: false };
+}
+
+function jsonBypassGuard(path: string, agent: string): Entry {
+  const record = parseJson(path);
+  if (record === undefined) return { present: false, launcher: false };
+  const hooks = record['hooks'];
+  if (typeof hooks !== 'object' || hooks === null || Array.isArray(hooks)) return { present: false, launcher: false };
+  const groups = (hooks as Record<string, unknown>)['PreToolUse'];
+  if (!Array.isArray(groups)) return { present: false, launcher: false };
+  for (const group of groups) {
+    const text = JSON.stringify(group);
+    const matcherBash = typeof group === 'object' && group !== null && (group as Record<string, unknown>)['matcher'] === 'Bash';
+    if (matcherBash && new RegExp(`hook\\s+${agent}\\b`).test(text)) return { present: true, launcher: text.includes(LAUNCHER_PATH) };
+  }
+  return { present: false, launcher: false };
+}
+
+function claudeBypassGuard(root: string): Entry {
+  return jsonBypassGuard(join(root, '.claude', 'settings.json'), 'claude');
+}
+
+function codexBypassGuard(root: string): Entry {
+  const hooks = jsonBypassGuard(join(root, '.codex', 'hooks.json'), 'codex');
+  if (hooks.present) return hooks;
+  const inline = read(join(root, '.codex', 'config.toml'));
+  if (inline === undefined) return { present: false, launcher: false };
+  // Only pippy's own PreToolUse group certifies the guard: a foreign group for
+  // the same event, beside a pippy hook elsewhere, proves nothing about it.
+  for (const match of inline.matchAll(/^\s*\[\[hooks\.PreToolUse\]\]/gm)) {
+    const start = match.index + match[0].length;
+    let end = inline.length;
+    for (const line of inline.slice(start).matchAll(/^\s*\[.*$/gm)) {
+      if (line[0].trim() === '[[hooks.PreToolUse.hooks]]') continue;
+      end = start + (line.index ?? 0);
+      break;
+    }
+    const body = inline.slice(match.index, end);
+    if (/hook\s+codex\b/.test(body)) return { present: true, launcher: body.includes(LAUNCHER_PATH) };
+  }
+  return { present: false, launcher: false };
 }
 
 /**

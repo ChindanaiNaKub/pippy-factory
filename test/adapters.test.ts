@@ -58,6 +58,10 @@ describe('pippy adapters', () => {
     assert.equal(posted[0]?.matcher, 'Read');
     assert.match(JSON.stringify(posted[1]), /hook claude/);
     assert.match(JSON.stringify((settings['hooks'] as Record<string, unknown>)['Stop']), /hook claude/);
+    const preTool = (settings['hooks'] as Record<string, { matcher?: string }[]>)['PreToolUse'] ?? [];
+    assert.equal(preTool.length, 1);
+    assert.equal(preTool[0]?.matcher, 'Bash');
+    assert.match(JSON.stringify(preTool[0]), /hook claude/);
 
     const opencode = readJson(join(root, 'opencode.json'));
     assert.equal(opencode['theme'], 'dark');
@@ -152,9 +156,40 @@ describe('pippy adapters', () => {
     assert.equal(run.status, 0, run.stderr);
     assert.equal(existsSync(join(root, '.codex/hooks.json')), false, 'one layer, one representation');
     const config = read(join(root, '.codex/config.toml'));
+    assert.match(config, /\[\[hooks\.PreToolUse\]\]/);
+    assert.match(config, /matcher = "Bash"/);
     assert.match(config, /\[\[hooks\.PostToolUse\]\]/);
     assert.match(config, /hook codex/);
     assert.match(config, /node \.pippy\/agent\/pippy\.mjs hook codex/);
+  });
+
+  it('adds its inline PreToolUse group beside a foreign one in config.toml', () => {
+    const foreign = [
+      '[[hooks.PreToolUse]]',
+      'matcher = "Bash"',
+      '',
+      '[[hooks.PreToolUse.hooks]]',
+      'type = "command"',
+      'command = "echo mine"',
+      '',
+    ].join('\n');
+    const root = repo({ '.codex/config.toml': foreign });
+    assert.equal(adapters(root).status, 0);
+    const config = read(join(root, '.codex/config.toml'));
+    assert.match(config, /echo mine/, 'the foreign group stays');
+    assert.equal(config.split('[[hooks.PreToolUse]]').length - 1, 2, 'pippy group stands beside it');
+    assert.match(config, /hook codex/);
+    const before = read(join(root, '.codex/config.toml'));
+    assert.equal(adapters(root).status, 0);
+    assert.equal(read(join(root, '.codex/config.toml')), before, 'a second run writes nothing');
+
+    assert.equal(run(root, 'adapters', '--agent', 'codex', '--remove').status, 0);
+    const removed = read(join(root, '.codex/config.toml'));
+    assert.match(removed, /echo mine/, 'removal keeps the foreign group');
+    assert.equal(removed.includes('hook codex'), false, 'removal takes only pippy groups');
+    assert.equal(removed.includes('[[hooks.PostToolUse]]'), false, 'no empty pippy group heading is left behind');
+    assert.equal(removed.includes('[[hooks.Stop]]'), false, 'no empty pippy group heading is left behind');
+    assert.equal(removed.split('[[hooks.PreToolUse]]').length - 1, 1, 'only the foreign PreToolUse heading remains');
   });
 
   it('keeps a hook that was already there and runs it before the factory gate', () => {

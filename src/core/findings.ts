@@ -251,6 +251,17 @@ export const RULES: readonly RuleDefinition[] = [
     badExample: '`const key = "sk-live-..."` written into a source file',
   },
   {
+    id: 'hook/bypass', severity: 'block', tier: 'integrity',
+    title: 'command bypasses a git hook',
+    fix: 'run the command without the bypass and let the hook check the change',
+    why: 'the bypass switches off the check that would have read this change, so a failing hook never reaches anyone',
+    later: 'the unchecked change lands, and the failure it would have named surfaces in review, in CI, or in production',
+    horizon: 'breaks now',
+    ask: 'is there a reason this change must skip its hook, and who agreed to that skip?',
+    goodExample: '`git commit -m "fix the leak"` with the pre-commit hook running',
+    badExample: '`git commit --no-verify -m "fix the leak"` skips the hook entirely',
+  },
+  {
     id: 'test/hollow', severity: 'block', tier: 'proof',
     title: 'test asserts nothing',
     fix: 'assert the outcome the brief promised',

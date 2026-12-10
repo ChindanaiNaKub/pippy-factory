@@ -3,6 +3,7 @@ import { RULES, finding, type Finding, type RuleDefinition } from './findings.js
 import { createGate, type Gate, type GateProof, type GateProofReport, type GateResult } from './gate.js';
 import { checkTamper } from './tamper.js';
 import { detectLayers, type LayerModel, type SourceFile } from './layers.js';
+import { hookBypassFindings } from './bypass.js';
 import { scanSources, type ProjectSource } from './scan.js';
 import { inferContext } from './context.js';
 import { CANONICAL_TRANSITIONS, buildSpec, type FactorySpec, type SpecTransitionRule } from './spec.js';
@@ -250,9 +251,33 @@ export const PROVER_GATE: Gate<ProverCase> = createGate({
   green: { kind: 'recovery', shell: persist(emptyShell, initialState()) },
 });
 
+/** The command gate: one plain command string in, the bypass it names out. */
+export type CommandInput = string;
+
+const COMMAND_PROOFS: readonly GateProof<CommandInput>[] = [
+  {
+    rule: 'hook/bypass',
+    label: 'a commit that skips its hook',
+    path: 'command',
+    line: 1,
+    input: 'git commit --no-verify -m "fix the leak"',
+  },
+];
+
+export const COMMAND_GATE: Gate<CommandInput> = createGate({
+  id: 'command',
+  rules: rulesFor(COMMAND_PROOFS.map((proof) => proof.rule)),
+  check: (command) => ({
+    findings: hookBypassFindings(command),
+    evidence: { count: command.trim().length === 0 ? 0 : 1, skipped: [], capped: false },
+  }),
+  proofs: COMMAND_PROOFS,
+  green: 'git commit -m "fix the leak"',
+});
+
 /** Every rule in the one rule table has exactly one RED proof and one green input. */
 export function pippyProofs(): readonly GateProofReport[] {
-  return [SOURCE_GATE.prove(), TAMPER_GATE.prove(), PROVER_GATE.prove()];
+  return [SOURCE_GATE.prove(), TAMPER_GATE.prove(), PROVER_GATE.prove(), COMMAND_GATE.prove()];
 }
 
 function rulesFor(ids: readonly string[]): readonly RuleDefinition[] {

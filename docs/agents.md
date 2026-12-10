@@ -19,6 +19,7 @@ pippy mcp               # speak MCP on stdio: six tools, four prompts, two resou
 pippy explain <rule-id>   # why one rule matters, for a person reading agent code
 pippy hook <agent>      # what a lifecycle hook calls; exit 2 only when a stopping rule or a failed proof blocks
 pippy hook claude SessionStart  # the four-chunk card as hook JSON, no gate
+pippy hook claude PreToolUse    # a Bash command checked for a hook bypass before it runs
 ```
 
 An agent counts as installed when its project folder is here (`.claude/`,
@@ -33,8 +34,8 @@ pippy marker, leaving everything you wrote untouched.
 
 | Agent | What `pippy init` writes |
 | --- | --- |
-| Claude Code | `.mcp.json`, `.claude/settings.json` PostToolUse and Stop hooks, a one-line `CLAUDE.md` importing `AGENTS.md` when there is none, and a plugin under `.claude/skills/pippy-factory/` with a `pippy` skill, a SessionStart glance hook and its own MCP server |
-| Codex CLI | `.codex/config.toml` `[mcp_servers.pippy]`, `.codex/hooks.json`, `.agents/skills/pippy/SKILL.md` |
+| Claude Code | `.mcp.json`, `.claude/settings.json` PreToolUse (Bash), PostToolUse and Stop hooks, a one-line `CLAUDE.md` importing `AGENTS.md` when there is none, and a plugin under `.claude/skills/pippy-factory/` with a `pippy` skill, a SessionStart glance hook and its own MCP server |
+| Codex CLI | `.codex/config.toml` `[mcp_servers.pippy]`, `.codex/hooks.json` with PreToolUse (Bash), PostToolUse and Stop hooks, `.agents/skills/pippy/SKILL.md` |
 | OpenCode | `opencode.json` `mcp.servers.pippy`, `.opencode/plugins/pippy-factory.ts`, `.opencode/commands/pippy.md` |
 | Cursor | `.cursor/mcp.json`, `.cursor/rules/pippy.mdc`, `.cursor/commands/pippy.md` |
 | Gemini CLI | `.gemini/settings.json` with `mcpServers.pippy` and `AGENTS.md` in its context file list |
@@ -78,9 +79,30 @@ A hook is a command whose exit code is the whole conversation:
 pippy hook claude      # PostToolUse: scan the change, exit 2 only when a stopping rule blocks
 pippy hook claude      # Stop: run the proof and the whole-project scan
 pippy hook claude SessionStart  # print the card as JSON context, never block
+pippy hook claude PreToolUse  # Bash only: name a hook bypass spelling, exit 2 only when hook/bypass is named to stop
 ```
 
-At most four repair lines reach stderr and nothing reaches stdout, so the agent
+At most four repair lines reach stderr, and the repair-line hooks write nothing
+to stdout; the SessionStart card and the pre-tool advice below answer as JSON
+context instead, so the agent
 reads a fix and not a report. A hook on a project that was never briefed, on a
 payload that is not JSON, or on a pippy bug exits `0` with one line, because a
 hook must never be the reason someone cannot work.
+
+One hook runs before a command instead of after an edit. Claude Code and Codex
+wire a `PreToolUse` group with matcher `Bash`, and `pippy hook <agent> PreToolUse`
+reads `tool_input.command` and names one plain spelling that skips a git hook:
+`--no-verify`, `git commit -n`, `LEFTHOOK=0` or `core.hooksPath` (the rule
+`hook/bypass`). By default that is one advice line delivered as JSON context
+and the command runs; it exits
+`2` only when `.pippy/review.json` names `hook/bypass` to stop, which both
+harnesses read as a refusal with the line as the reason. The advice travels as
+exit-0 JSON context on stdout (`hookSpecificOutput.additionalContext`, with a
+`systemMessage` for the person), because neither harness shows stderr from a
+hook that exits `0`. Reading or removing a value is not a bypass:
+`git config --get core.hooksPath` and `--unset` name nothing, and neither does a
+commit message that mentions a flag. Only Claude Code and
+Codex can refuse a call this way, so `pippy doctor` carries a `bypass guard`
+check for them and a warning for every other agent. Quoting tricks that hide a
+spelling inside a string are not caught, and the git `pre-commit` and `pre-push`
+shims stay exactly as they were.

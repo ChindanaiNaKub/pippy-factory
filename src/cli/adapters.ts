@@ -189,6 +189,7 @@ function installClaude(ctx: Context): AdapterOutcome {
 
   const settings = mergeJsonFile(ctx, join(ctx.root, '.claude', 'settings.json'), (record) => {
     const hooks = objectAt(record, 'hooks');
+    addHookGroup(hooks, 'PreToolUse', 'Bash', launcherCommand('hook', 'claude'), 30, 'claude');
     addHookGroup(hooks, 'PostToolUse', 'Edit|Write|MultiEdit', launcherCommand('hook', 'claude'), 30, 'claude');
     addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'claude'), 60, 'claude');
   });
@@ -256,6 +257,7 @@ function installCodex(ctx: Context): AdapterOutcome {
     files.push(
       mergeJsonFile(ctx, hooksPath, (record) => {
         const hooks = objectAt(record, 'hooks');
+        addHookGroup(hooks, 'PreToolUse', 'Bash', launcherCommand('hook', 'codex'), 30, 'codex');
         addHookGroup(hooks, 'PostToolUse', 'Edit|Write|apply_patch', launcherCommand('hook', 'codex'), 30, 'codex');
         addHookGroup(hooks, 'Stop', undefined, launcherCommand('hook', 'codex'), 60, 'codex');
       }),
@@ -547,7 +549,13 @@ function appendTomlServer(ctx: Context, path: string): FileOutcome {
 /** The inline form, for a config.toml that already declares hooks and must keep doing so in one place. */
 function appendTomlHooks(ctx: Context, path: string): FileOutcome {
   const existing = readText(path) ?? '';
-  if (existing.includes(`${MARKER}: hooks`)) return unchanged(ctx.root, path);
+  const groups: readonly (readonly [string, string | undefined])[] = [
+    ['PreToolUse', 'Bash'],
+    ['PostToolUse', 'Edit|Write|apply_patch'],
+    ['Stop', undefined],
+  ];
+  const missing = groups.filter(([event]) => !ownTomlGroup(existing, event));
+  if (missing.length === 0) return unchanged(ctx.root, path);
   const group = (event: string, matcher: string | undefined): string =>
     [
       '',
@@ -561,8 +569,25 @@ function appendTomlHooks(ctx: Context, path: string): FileOutcome {
       'timeout = 30',
     ].join('\n');
   const separator = existing.length === 0 || existing.endsWith('\n') ? '' : '\n';
-  const text = `${existing}${separator}${group('PostToolUse', 'Edit|Write|apply_patch')}\n${group('Stop', undefined)}\n`;
+  const text = `${existing}${separator}${missing.map(([event, matcher]) => group(event, matcher)).join('\n')}\n`;
   return writeIfChanged(ctx, path, text, existing);
+}
+
+/** Whether an inline config.toml already carries pippy's own group for one event, launcher and all. */
+function ownTomlGroup(config: string, event: string): boolean {
+  const heading = new RegExp(`^\\s*\\[\\[hooks\\.${event}\\]\\]`, 'gm');
+  for (const match of config.matchAll(heading)) {
+    const start = match.index + match[0].length;
+    let end = config.length;
+    for (const line of config.slice(start).matchAll(/^\s*\[.*$/gm)) {
+      if (line[0].trim() === `[[hooks.${event}.hooks]]`) continue;
+      end = start + (line.index ?? 0);
+      break;
+    }
+    const body = config.slice(match.index, end);
+    if (/hook\s+codex\b/.test(body) && hasOurPath(body)) return true;
+  }
+  return false;
 }
 
 function removeToml(ctx: Context, path: string): FileOutcome {
@@ -576,11 +601,19 @@ function removeToml(ctx: Context, path: string): FileOutcome {
       if (event !== null) ownEvents.add(event[1] ?? '');
     }
   }
-  const kept = blocks.filter((block) => {
+  const kept = blocks.filter((block, index) => {
     const heading = block.heading ?? '';
     if (/^\s*\[mcp_servers\.pippy\]\s*$/.test(heading)) return false;
+    const isOwn = (candidate: (typeof blocks)[number]): boolean => /hook codex/.test(candidate.body) && hasOurPath(candidate.body);
+    // Pippy's group heading goes with its own subsection, or every
+    // install/remove cycle would leave another empty shell behind. A foreign
+    // group for the same event keeps its heading and its handler.
+    const header = /^\s*\[\[hooks\.([^.\]]+)\]\]\s*$/.exec(heading);
+    const next = blocks[index + 1];
+    if (header !== null && next !== undefined && next.heading?.trim() === `[[hooks.${header[1] ?? ''}.hooks]]` && isOwn(next)) return false;
     const event = /^\s*\[\[hooks\.([^.\]]+)/.exec(heading);
-    return event === null || !ownEvents.has(event[1] ?? '');
+    if (event === null || !ownEvents.has(event[1] ?? '')) return true;
+    return !isOwn(block);
   });
   const text = kept
     .flatMap((block) => block.lines)
