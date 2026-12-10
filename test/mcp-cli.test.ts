@@ -103,7 +103,7 @@ describe('pippy mcp end to end', () => {
 
     const dirty = session(root, [call(1, 'scan_diff')]);
     const lines = textOf(dirty.replies[0]).split('\n');
-    // The leak blocks; the new module also has no test beside it, which warns on its own line.
+    // The leak is a block-severity rule that advises by default; the new module also has no test beside it, which is the second line.
     assert.equal(lines.length, 2, 'one finding is one line');
     assert.match(lines[0] ?? '', /^src\/core\/leak\.ts:1 boundary\/import · /);
     assert.match(lines[1] ?? '', /^src\/core\/leak\.ts:1 debt\/untested-module · /);
