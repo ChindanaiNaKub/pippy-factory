@@ -74,6 +74,26 @@ pippy explain <rule-id>     # why one rule matters: bad example, cost later, goo
 
 Every command exits `0` ready, `1` error, `2` blocked, refused or spec tampered.
 
+## Promises
+
+<!-- promises:begin -->
+| Promise | Where it holds | Test that fails if it stops holding |
+| --- | --- | --- |
+| Brief step | `src/core/machine.ts` | `test/machine.test.ts` "starts with Brief active and every invariant holding" |
+| Build step | `src/core/gate.ts` | `test/boundaries.test.ts` "blocks an entity that imports infrastructure in a Clean Architecture project" |
+| Clean step | `src/core/debt.ts` | `test/debt-sensors.test.ts` "flags a function over 40 lines at its declaration and leaves 40 alone" |
+| Prove step | `src/core/prove.ts` | `test/prove-cli.test.ts` "passes the Prove step once the trace agrees, and writes its move down" |
+| Ship step | `src/cli/advance.ts` | `test/glance-cli.test.ts` "keeps Ship shut until a person confirms the intent" |
+| Intent gate | `src/core/intent.ts` | `test/intent.test.ts` "confirms only a yes about this spec and this question" |
+| Advice by default | `src/core/findings.ts` | `test/advice-default.test.ts` "pins the default and strict sets from the captain words and the old table" |
+| Exit codes, CLI and hooks | `src/cli/main.ts` | `test/scan-cli.test.ts` "reports a clean project with exit code 0" |
+| Four-chunk card | `src/core/card.ts` | `test/card.test.ts` "reads in four chunks with a stable order" |
+| One advance() on every surface | `src/cli/advance.ts` | `test/formal-advance.test.ts` "accepts only moves the locked spec lists, from every reachable state" |
+| Six tools, four prompts, two resources | `src/core/mcp.ts` | `test/mcp.test.ts` "lists six tools with titles, annotations and schemas on the structured three" |
+| Zero runtime dependencies | `package.json` | `test/site.test.ts` "states the runtime dependency count package.json carries" |
+| Spec lock | `src/core/spec.ts` | `test/formal-spec-lock.test.ts` "a locked spec always verifies back" |
+<!-- promises:end -->
+
 ## Documentation
 
 One question per page:
