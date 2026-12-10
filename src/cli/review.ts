@@ -1,4 +1,5 @@
 import {
+  findingFingerprint,
   recordForFinding,
   ruleVoice,
   type Finding,
@@ -101,7 +102,12 @@ function resolveTarget(
   const byFingerprint = (fingerprint: string): Resolved | undefined => {
     const parsed = parseFingerprint(fingerprint);
     if (parsed === undefined) return undefined;
-    const finding = facts.findings.find((entry) => entry.rule === parsed.rule && entry.path === parsed.path);
+    // Only the exact fingerprint records against the current finding; a
+    // changed hash means the flagged line changed, so the decision lands
+    // on the fingerprint as given and the new line is asked about afresh.
+    const finding = facts.findings.find(
+      (entry) => findingFingerprint(entry, facts.textAt(entry.path, entry.line)) === fingerprint,
+    );
     return finding === undefined
       ? { record: { fingerprint, rule: parsed.rule, path: parsed.path, decision, reason, at: new Date().toISOString() } }
       : of(finding);

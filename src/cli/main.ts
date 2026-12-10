@@ -168,11 +168,11 @@ export async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     case 'spec': {
-      const subcommand = rest.find((argument) => !argument.startsWith('-')) ?? 'show';
+      const subcommand = positionalsOf(rest)[0] ?? 'show';
       return specCommand(paths.spec, paths.lock, subcommand, options);
     }
     case 'step': {
-      const subcommand = rest.find((argument) => !argument.startsWith('-')) ?? 'status';
+      const subcommand = positionalsOf(rest)[0] ?? 'status';
       return stepCommand(root, paths, subcommand, options);
     }
     case 'glance':
@@ -257,6 +257,34 @@ function valueOf(args: readonly string[], flag: string): string | null | undefin
   if (index === -1) return undefined;
   const value = args[index + 1];
   return value !== undefined && !value.startsWith('--') ? value : null;
+}
+
+/** Flags that take the next word as their value, so that word is never a positional. */
+const VALUE_FLAGS: ReadonlySet<string> = new Set([
+  '--base', '--agent', '--seed', '--runs', '--steps', '--interval', '--port',
+  '--reason', '--rule', '--path', '--line', '--fingerprint',
+]);
+
+/**
+ * The positional words only: a flag's value is never a subcommand, a rule id
+ * or a list number, because `--line 3` names line 3 and must not be read as
+ * open decision 3.
+ */
+function positionalsOf(args: readonly string[]): string[] {
+  const words: string[] = [];
+  let skipValue = false;
+  for (const argument of args) {
+    if (skipValue) {
+      skipValue = false;
+      continue;
+    }
+    if (VALUE_FLAGS.has(argument)) {
+      skipValue = true;
+      continue;
+    }
+    if (!argument.startsWith('-')) words.push(argument);
+  }
+  return words;
 }
 
 /** A whole number above zero, or undefined when what was typed is not one; an empty value counts as none. */
@@ -395,8 +423,9 @@ function doctorCommand(root: string, options: CliOptions): number {
  * prints anything else becomes noise in the agent's context.
  */
 function hookCommand(args: readonly string[]): number {
-  const key = args.find((argument) => !argument.startsWith('-'));
-  const event = args.filter((argument) => !argument.startsWith('-'))[1];
+  const words = positionalsOf(args);
+  const key = words[0];
+  const event = words[1];
   const stdin = readHookInput();
   const outcome = runHook(hookRoot(stdin), key, event, stdin, { strict: args.includes('--strict') });
   if (outcome.context !== undefined) {
@@ -512,19 +541,13 @@ function scanCommand(root: string, options: CliOptions): number {
 }
 
 /**
- * `pippy explain <rule>`: one rule from the one table, offline and word for
- * word the voice the card already prints. An unknown id is an error that names
- * the known ids, because an explanation invented for a missing rule would be
- * exactly the unreasoned advice this command exists to replace.
- */
-/**
  * `pippy review`: list what waits on a person, or append one person's word.
  * The finding is its open-list number, or named by fingerprint, rule and path.
  */
 function reviewCommand(root: string, args: readonly string[], options: CliOptions): number {
   const flags = [options.accept, options.fixed, options.ask];
   const decision = options.accept ? 'accepted' : options.fixed ? 'fixed' : options.ask ? 'ask' : undefined;
-  const numberArg = args.find((argument) => /^\d+$/.test(argument));
+  const numberArg = positionalsOf(args).find((word) => /^\d+$/.test(word));
   const lineNumber = options.line === undefined ? undefined : Number(options.line);
   if (options.reason === null) writeError('--reason needs a value');
   if (options.rule === null) writeError('--rule needs a value');
@@ -551,8 +574,14 @@ function reviewCommand(root: string, args: readonly string[], options: CliOption
   return emit(outcome, options.json);
 }
 
+/**
+ * `pippy explain <rule>`: one rule from the one table, offline and word for
+ * word the voice the card already prints. An unknown id is an error that names
+ * the known ids, because an explanation invented for a missing rule would be
+ * exactly the unreasoned advice this command exists to replace.
+ */
 function explainCommand(args: readonly string[], options: CliOptions): number {
-  const ruleId = args.find((argument) => !argument.startsWith('-'));
+  const ruleId = positionalsOf(args)[0];
   const known = RULES.map((rule) => rule.id).join(', ');
   if (ruleId === undefined) {
     writeError(`explain needs a rule id: ${known}`);

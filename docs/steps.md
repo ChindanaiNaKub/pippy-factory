@@ -24,7 +24,7 @@ only the moves the factory would accept.
 `pippy glance` prints exactly four chunks, so the whole factory fits in one look:
 
 ```
-pippy · blocked · ●─◉─○─○─○ · Build · 2 blocking · 1 warning · 12 files
+pippy · blocked · ●─◉─○─○─○ · Build · 2 stopping · 1 advisory · 12 files
 Intent ? Core stays pure, and the Shell keeps every side effect. Is that still true of this change? · pippy intent --yes
 Hotspots 1 src/core/order.ts:1 boundary/import · 2 src/core/messy.ts:40 cognition/nesting · +3 more
 Next src/core/order.ts:1 boundary/import · move the import outward or depend on an interface you own · 6 invariants · 4 transitions · spec 826b01332bb0
@@ -45,7 +45,7 @@ agent edits. It reads the whole project like the card, and `--diff` follows the
 change instead:
 
 ```
-pippy watch · ◉ Build · 2 blocking · 1 warning · 12 files · 14:03:22
+pippy watch · ◉ Build · 2 stopping · 1 advisory · 12 files · 14:03:22
 ```
 
 ## Confirm the intent before Ship

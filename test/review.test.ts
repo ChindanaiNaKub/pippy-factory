@@ -160,6 +160,28 @@ describe('the decision ledger', () => {
     assert.match(html, /asked: why\?/);
   });
 
+  it('names a finding by rule, path and line, and a changed fingerprint does not quiet the new line', () => {
+    const root = briefed('ledger-names');
+    // The flagged line is line 2 while the open decision is number 1, so a
+    // `--line 2` read as the list number would fail instead of recording.
+    writeFileSync(join(root, 'src', 'core', 'bad.ts'), `// heading\n${TEXT()}\nexport const leak = save;\n`);
+
+    const byLine = run(root, 'review', '--ask', '--rule', 'boundary/import', '--path', 'src/core/bad.ts', '--line', '2', '--reason', 'why is shell imported here?');
+    assert.equal(byLine.status, 0, byLine.stderr);
+    assert.match(byLine.stdout, /recorded ask/);
+
+    const wrongHash = run(
+      root, 'review', '--accept', '--fingerprint', 'boundary/import|src/core/bad.ts|deadbeef', '--reason', 'stale line',
+    );
+    assert.equal(wrongHash.status, 0, wrongHash.stderr);
+    const scanned = run(root, 'scan', '--json');
+    const scan = JSON.parse(scanned.stdout) as { findings: Finding[] };
+    assert.equal(scan.findings.filter((finding) => finding.rule === 'boundary/import').length, 1);
+    const records = parseReviewLedger(readFileSync(join(root, '.pippy', 'review.jsonl'), 'utf8'));
+    assert.equal(records?.at(-1)?.fingerprint, 'boundary/import|src/core/bad.ts|deadbeef');
+    assert.equal(records?.at(-1)?.decision, 'accepted');
+  });
+
   it('refuses a malformed ledger instead of half-trusting it', () => {
     const root = briefed('ledger-bad');
     writeFileSync(join(root, '.pippy', 'review.jsonl'), 'not json\n');

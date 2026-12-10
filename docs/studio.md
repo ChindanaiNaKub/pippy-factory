@@ -43,7 +43,7 @@ answers `403`.
 ## The page
 
 One verdict sits at the top: clean, needs a look or blocked, the current step and its number of
-five, the revision, the file count and the short spec digest. Four panels follow:
+five, the revision, the file count and the short spec digest. Five panels follow:
 
 - **Machine** — the five steps with their statuses, and the actions `advance()`
   would accept from the current state with the current gates.
@@ -51,6 +51,9 @@ five, the revision, the file count and the short spec digest. Four panels follow
   rather than only what happened.
 - **Proof** — the invariant count, transition coverage, seeded run count and a
   chip for each invariant.
+- **Decisions** — each finding still waiting on a person's word in
+  `.pippy/review.jsonl`, with the latest decision and reason when there is one;
+  deciding it is `pippy review` in the terminal, never the page.
 - **Trace** — the moves in order, the last move and the replay command.
 
 A refresh link re-renders the page from the files on disk. To move a step, use the

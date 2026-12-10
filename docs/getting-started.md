@@ -92,6 +92,14 @@ pippy layers [--json]    the detected layer model
 pippy glance [--diff]    the 4-chunk 2-second card; --diff reads only the change
 pippy watch [--diff]     one live strip; --once prints it once; --interval <ms> sets the pace
 pippy intent             read the plain-English intent check; --yes / --no records the answer
+pippy review             findings still waiting on a person's decision (.pippy/review.jsonl)
+  --accept <n> --reason "<why>"
+                         accept open decision <n> as a declared exception; later scans quiet it
+  --fixed|--ask <n> [--reason "<why>"]
+                         record a fix, or leave the question open for a person
+  --fingerprint <fp>     name the finding by its fingerprint instead of its number
+  --rule <id> --path <p> [--line <n>]
+                         name the finding by rule, path and line
 pippy scan [--diff]      every sensor on the whole project, or on what changed
   --agent                  at most four terse repair lines, and silence when clean
   --staged                 only what is staged for commit

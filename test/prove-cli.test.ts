@@ -369,7 +369,8 @@ describe('pippy prove end to end', () => {
 /**
  * Intent, from PIF-3 sensor catalog item 4 as revised by PIF-39: a change that
  * deletes a test or strips its assertions is named by the scan a hook runs on
- * every edit, as advice by default (the proof gate still refuses tampering).
+ * every edit, as advice by default; it stops the proof and the step only when
+ * the project's stopping policy names the rule, as the Prove test above shows.
  */
 describe('pippy scan --diff flags tampering with tests', () => {
   after(() => {
