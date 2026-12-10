@@ -47,10 +47,11 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
     'error' in locked
       ? detectLayersOf(sources)
       : layersWithLocked(locked.spec.layers, sources.map((source) => sourceFileOf(source.path, source.content)));
-  const report = scanSources(sources, layers, readPathAliases(root));
+  const aliases = readPathAliases(root);
   const evidence: GateEvidence = { count: sources.length, skipped: unreadable, capped: truncated };
 
   if (!request.diff && !request.staged && request.base === undefined) {
+    const report = scanSources(sources, layers, aliases);
     return { facts: { findings: report.findings, files: sources.length, layers, evidence, verdict: scanVerdict(report.findings, evidence) } };
   }
 
@@ -70,6 +71,9 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
           }))
       : [];
   const scope = mergeScopes(parseUnifiedDiff(working.text), wholeFiles(untracked));
+  // The changed scope is also what the untested-module sensor reads: it asks
+  // which modules this change touched, not which exist.
+  const report = scanSources(sources, layers, aliases, scope);
   // Tamper is about the diff itself - a changed spec, a deleted test - so it is not scope-filtered.
   const findings = [...withinScope(report.findings, scope), ...checkTamper(parseDiffEdits(working.text))];
   return { facts: { findings, files: sources.length, layers, evidence, verdict: scanVerdict(findings, evidence) } };

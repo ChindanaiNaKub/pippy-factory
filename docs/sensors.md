@@ -34,6 +34,9 @@ pass: it has nothing to check.
 | `cognition/compound-condition` | a condition joining four or more tests |
 | `cognition/deep-inheritance`, `structure/shallow-wrapper` | a class three levels deep, a function that only forwards its arguments |
 | `escape/non-exhaustive-switch` | a switch with no default and no never check |
+| `debt/function-length`, `debt/file-length` | a function over 40 lines, a file over 300 lines |
+| `debt/repeated-block`, `debt/magic-number` | a six-line block repeated, a bare number with no name |
+| `debt/hub-module`, `debt/untested-module` | a module more than five files import, a changed module with no test beside it (in `--diff` scans) |
 
 Severity lives in one place, `src/core/findings.ts`, so the answer to "does this stop
 an agent?" never differs between a rule and its report.

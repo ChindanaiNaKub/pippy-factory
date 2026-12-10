@@ -25,18 +25,18 @@ a repeat prove on an unchanged tree does not re-run the suite:
    state that skips a gate is therefore blocked rather than silently accepted, and
    `pippy step restart` is the way out of a lost trace.
 
-The proof also plants one minimal violation for each of the 27 rule ids and runs
+The proof also plants one minimal violation for each of the 33 rule ids and runs
 the checker that really owns the rule - the source scan, the diff check or the
 prover - against it. Each RED proof must find exactly that rule at the planted
 line; each gate also runs a GREEN proof on clean input. `pippy prove` prints
-`27/27 RED · 3/3 GREEN · 0 gaps`, so a blind sensor cannot pass on a project that
+`33/33 RED · 3/3 GREEN · 0 gaps`, so a blind sensor cannot pass on a project that
 happens to have no violations.
 
 A failing run prints the seed that replays it:
 
 ```
 pippy prove · blocked · 6 invariants · 4/4 transitions · 1 seeds · 1 moves · spec sha256 826b01332bb0
-  rules proven · 26/27 RED · 3/3 GREEN · 0 gaps
+  rules proven · 32/33 RED · 3/3 GREEN · 0 gaps
   ✕ red proof · source · expected only purity/clock at src/core/subject.ts:1, got nothing
   replay · pippy prove --seed 'pippy' --steps 64
 ```

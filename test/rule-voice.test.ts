@@ -21,7 +21,7 @@ import {
 /**
  * Intent, from the captain's words for PIF-39 part 1 ("give the reason why",
  * "offer for humans to ask good questions like why? how?"): every one of the
- * 27 rules in the one table carries why, later, horizon, ask, and a good and
+ * 33 rules in the one table carries why, later, horizon, ask, and a good and
  * a bad example, and the surfaces print that voice inside the existing caps.
  * A rule with a missing explanation fails the first test below.
  */
@@ -37,8 +37,8 @@ function afterPass(): FactoryState {
 const BOUNDARY = finding('boundary/import', 'src/core/order.ts', 1, 'Core imports Shell; move the call out.');
 
 describe('every rule carries its voice', () => {
-  it('has why, later, horizon, ask, and a good and a bad example on all 27 rules', () => {
-    assert.equal(RULES.length, 27);
+  it('has why, later, horizon, ask, and a good and a bad example on all 33 rules', () => {
+    assert.equal(RULES.length, 33);
     for (const rule of RULES) {
       for (const field of ['why', 'later', 'horizon', 'ask', 'goodExample', 'badExample'] as const) {
         const value = rule[field];

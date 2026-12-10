@@ -1,5 +1,7 @@
 import { checkBoundaries } from './boundaries.js';
 import { checkCognitive } from './cognitive.js';
+import { checkDebt } from './debt.js';
+import type { DiffScope } from './diff.js';
 import { checkEscapes } from './escapes.js';
 import { countFindings, dedupeFindings, sortFindings, type Finding, type FindingCounts } from './findings.js';
 import { extractImports, isCodeFile, languageOf } from './imports.js';
@@ -42,7 +44,12 @@ export function detectLayersOf(sources: readonly ProjectSource[]): LayerModel {
  * Every sensor in one pass over the same lexed sources. Pure: the caller reads
  * the files and hands in their text, so a scan can be replayed from a fixture.
  */
-export function scanSources(sources: readonly ProjectSource[], model: LayerModel, aliases: readonly PathAlias[] = []): ScanReport {
+export function scanSources(
+  sources: readonly ProjectSource[],
+  model: LayerModel,
+  aliases: readonly PathAlias[] = [],
+  changed?: DiffScope,
+): ScanReport {
   const lexed = sources.map((source) => lexSource(source.path, source.content));
   const findings = dedupeFindings(
     sortFindings([
@@ -51,6 +58,7 @@ export function scanSources(sources: readonly ProjectSource[], model: LayerModel
       ...checkEscapes(lexed),
       ...checkCognitive(lexed),
       ...checkSlop(lexed, aliases),
+      ...checkDebt(lexed, aliases, changed),
     ]),
   );
   return { findings, counts: countFindings(findings), files: sources.length, layers: model };
