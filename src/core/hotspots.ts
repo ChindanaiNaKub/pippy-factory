@@ -28,6 +28,7 @@ const CATEGORY_WEIGHT: readonly { readonly prefix: string; readonly weight: numb
   { prefix: 'escape/', weight: 50 },
   { prefix: 'integrity/', weight: 40 },
   { prefix: 'cognition/', weight: 20 },
+  { prefix: 'debt/', weight: 25 },
   { prefix: 'structure/', weight: 15 },
 ];
 

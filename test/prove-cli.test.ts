@@ -29,7 +29,7 @@ describe('pippy prove end to end', () => {
     const lines = result.stdout.trim().split('\n');
     assert.equal(lines.length, 3);
     assert.match(lines[0] ?? '', /^pippy prove · pass · 6 invariants · 4\/4 transitions · 8 seeds · \d+ moves · spec sha256 [0-9a-f]{12}$/);
-    assert.equal(lines[1], '  rules proven · 27/27 RED · 3/3 GREEN · 0 gaps');
+    assert.equal(lines[1], '  rules proven · 33/33 RED · 3/3 GREEN · 0 gaps');
     assert.match(lines[2] ?? '', /replay with pippy prove --seed pippy/);
   });
 

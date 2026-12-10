@@ -1,4 +1,4 @@
-import type { DiffFile } from './diff.js';
+import type { DiffFile, DiffScope } from './diff.js';
 import { RULES, finding, type Finding, type RuleDefinition } from './findings.js';
 import { createGate, type Gate, type GateProof, type GateProofReport, type GateResult } from './gate.js';
 import { checkTamper } from './tamper.js';
@@ -15,6 +15,8 @@ import { emptyShell, persist, recover, type SimShell } from './simShell.js';
 export interface SourceCheckInput {
   readonly sources: readonly ProjectSource[];
   readonly layers: LayerModel;
+  /** Lines this change touched, present only for the changed-module proof. */
+  readonly changed?: DiffScope | undefined;
 }
 
 /** One planted source violation, in the exact shape the sensors read. */
@@ -25,6 +27,10 @@ interface SourceProof {
   readonly line: number;
   readonly sourcePath: string;
   readonly content: string;
+  /** Extra clean files the proof needs beside the planted one, such as a hub's importers. */
+  readonly extra?: Readonly<Record<string, string>>;
+  /** The planted file is a changed module, so the scan runs in diff scope. */
+  readonly changed?: boolean;
 }
 
 const LAYER_FILES: readonly SourceFile[] = [
@@ -40,19 +46,65 @@ const LAYERS: LayerModel = detectLayers(LAYER_FILES);
 const SECRET_FIXTURE = ['export const ', 'api_key', ' = ', '"', 'longsecretvalue123', '"', ';'].join('') + '\n';
 
 /** A fixture is one small file in a clean project, not a stand-in for the scan. */
-function sourceInput(sourcePath: string, content: string): SourceCheckInput {
+function sourceInput(
+  sourcePath: string,
+  content: string,
+  extra: Readonly<Record<string, string>> = {},
+  changedLine?: number,
+): SourceCheckInput {
   const clean: Readonly<Record<string, string>> = {
     'src/core/subject.ts': 'export const value = 1;\n',
     'src/shell/driver.ts': 'export const helper = 1;\n',
     'src/shell/driver.py': 'value = 1\n',
     'test/subject.test.ts': 'test("adds up", () => { assert.equal(1, 1); });\n',
+    ...extra,
   };
   const sources = Object.entries(clean).map(([path, text]) => ({
     path,
     content: path === sourcePath ? content : text,
   }));
-  return { sources, layers: LAYERS };
+  if (!clean[sourcePath]) sources.push({ path: sourcePath, content });
+  const changed: DiffScope | undefined =
+    changedLine === undefined ? undefined : { changed: new Map([[sourcePath, new Set([changedLine])]]) };
+  return { sources, layers: LAYERS, changed };
 }
+
+const LONG_FUNCTION = [
+  'export function big() {',
+  ...Array.from({ length: 41 }, (_unused, index) => `  const step${index} = 1;`),
+  '  return step0;',
+  '}',
+  '',
+].join('\n');
+
+const LONG_FILE = Array.from({ length: 301 }, (_unused, index) => `export const value${index} = 1;`).join('\n') + '\n';
+
+const REPEATED_BLOCK = [
+  'export function first(value: number) {',
+  '  const doubled = value * 2;',
+  '  const shifted = doubled + 1;',
+  '  const checked = shifted > 0;',
+  '  const label = checked ? doubled : shifted;',
+  '  const total = label + doubled;',
+  '  return total;',
+  '}',
+  'export function second(value: number) {',
+  '  const doubled = value * 2;',
+  '  const shifted = doubled + 1;',
+  '  const checked = shifted > 0;',
+  '  const label = checked ? doubled : shifted;',
+  '  const total = label + doubled;',
+  '  return total;',
+  '}',
+  '',
+].join('\n');
+
+const HUB_IMPORTERS = Object.fromEntries(
+  Array.from({ length: 6 }, (_unused, index) => [
+    `src/shell/importer${index}.ts`,
+    "import { value } from '../core/subject.js';\n",
+  ]),
+);
 
 const SOURCE_PROOFS: readonly SourceProof[] = [
   { rule: 'boundary/import', label: 'Core imports Shell', path: 'src/core/subject.ts', line: 1, sourcePath: 'src/core/subject.ts', content: "import { helper } from '../shell/driver.js';\n" },
@@ -74,6 +126,12 @@ const SOURCE_PROOFS: readonly SourceProof[] = [
   { rule: 'integrity/secret', label: 'a credential in source', path: 'src/shell/driver.ts', line: 1, sourcePath: 'src/shell/driver.ts', content: SECRET_FIXTURE },
   { rule: 'test/hollow', label: 'a test with no assertion', path: 'test/subject.test.ts', line: 1, sourcePath: 'test/subject.test.ts', content: "test('adds up', () => { const total = 1; });\n" },
   { rule: 'test/focused', label: 'a focused test', path: 'test/subject.test.ts', line: 1, sourcePath: 'test/subject.test.ts', content: "test.only('adds up', () => { assert.equal(1, 1); });\n" },
+  { rule: 'debt/function-length', label: 'a function over 40 lines', path: 'src/shell/driver.ts', line: 1, sourcePath: 'src/shell/driver.ts', content: LONG_FUNCTION },
+  { rule: 'debt/file-length', label: 'a file over 300 lines', path: 'src/shell/driver.ts', line: 301, sourcePath: 'src/shell/driver.ts', content: LONG_FILE },
+  { rule: 'debt/repeated-block', label: 'a six-line block repeated', path: 'src/shell/driver.ts', line: 10, sourcePath: 'src/shell/driver.ts', content: REPEATED_BLOCK },
+  { rule: 'debt/magic-number', label: 'a bare number with no name', path: 'src/shell/driver.ts', line: 2, sourcePath: 'src/shell/driver.ts', content: 'export function poll() {\n  return wait(30000);\n}\n' },
+  { rule: 'debt/hub-module', label: 'a module six files import', path: 'src/core/subject.ts', line: 1, sourcePath: 'src/core/subject.ts', content: 'export const value = 1;\n', extra: HUB_IMPORTERS },
+  { rule: 'debt/untested-module', label: 'a changed module with no test beside it', path: 'src/shell/driver.ts', line: 1, sourcePath: 'src/shell/driver.ts', content: 'export const helper = 1;\n', changed: true },
 ];
 
 const sourceProofs: readonly GateProof<SourceCheckInput>[] = SOURCE_PROOFS.map((proof) => ({
@@ -81,15 +139,15 @@ const sourceProofs: readonly GateProof<SourceCheckInput>[] = SOURCE_PROOFS.map((
   label: proof.label,
   path: proof.path,
   line: proof.line,
-  input: sourceInput(proof.sourcePath, proof.content),
+  input: sourceInput(proof.sourcePath, proof.content, proof.extra, proof.changed === true ? proof.line : undefined),
 }));
 
 /** The real scanner, with no stand-in for a sensor. */
 export const SOURCE_GATE: Gate<SourceCheckInput> = createGate({
   id: 'source',
   rules: rulesFor(SOURCE_PROOFS.map((proof) => proof.rule)),
-  check: ({ sources, layers }) => ({
-    findings: scanSources(sources, layers).findings,
+  check: ({ sources, layers, changed }) => ({
+    findings: scanSources(sources, layers, [], changed).findings,
     evidence: { count: sources.length, skipped: [], capped: false },
   }),
   proofs: sourceProofs,

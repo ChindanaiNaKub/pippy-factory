@@ -103,8 +103,10 @@ describe('pippy mcp end to end', () => {
 
     const dirty = session(root, [call(1, 'scan_diff')]);
     const lines = textOf(dirty.replies[0]).split('\n');
-    assert.equal(lines.length, 1, 'one finding is one line');
+    // The leak blocks; the new module also has no test beside it, which warns on its own line.
+    assert.equal(lines.length, 2, 'one finding is one line');
     assert.match(lines[0] ?? '', /^src\/core\/leak\.ts:1 boundary\/import · /);
+    assert.match(lines[1] ?? '', /^src\/core\/leak\.ts:1 debt\/untested-module · /);
   });
 
   it('runs the proof and reports its verdict', () => {
@@ -193,7 +195,7 @@ describe('pippy mcp end to end', () => {
     assert.equal(lines.length, 5);
     assert.match(lines[0] ?? '', /^pippy · blocked · /);
     assert.match(lines[3] ?? '', /^Next src\/core\/leak\.ts:1 boundary\/import/);
-    assert.equal(lines[4], 'Check scan 1 blocking · 0 warnings · prove blocked');
+    assert.equal(lines[4], 'Check scan 1 blocking · 1 warnings · prove blocked');
     assert.equal(checked.result.structuredContent?.['verdict'], 'blocked');
   });
 

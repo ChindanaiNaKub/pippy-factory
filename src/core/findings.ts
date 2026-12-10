@@ -53,8 +53,8 @@ export interface RuleVoice {
  * that clears it. The severity, the fix and the voice live here and nowhere else
  * so one place answers "does this stop an agent?", "what do I do next?" and
  * "why does this matter?". Boundary leaks, purity, compiler escapes and
- * integrity slop block; cognitive load is style, so it warns and the change
- * still moves.
+ * integrity slop block; cognitive load and accumulated debt are style and
+ * size, so they warn and the change still moves.
  */
 export const RULES: readonly RuleDefinition[] = [
   {
@@ -353,6 +353,72 @@ export const RULES: readonly RuleDefinition[] = [
     ask: 'is the recorded action wrong, or has the engine forgotten a legal move?',
     goodExample: 'correct the action, or teach the engine the move the spec allows',
     badExample: 'skip the rejected action silently during replay',
+  },
+  {
+    id: 'debt/function-length', severity: 'warn', tier: 'structure',
+    title: 'function over 40 lines',
+    fix: 'split the function into named steps',
+    why: 'a reader cannot hold a long function in mind at once, so the steps inside it stay hidden',
+    later: 'every new branch lands in the same function, and one change risks breaking unrelated behaviour in it',
+    horizon: 'slows every read',
+    ask: 'what are the named steps inside this function, and which of them could stand alone?',
+    goodExample: '`checkout` calls `charge`, then `reserve`, then `notify`',
+    badExample: '`checkout` is 90 lines holding charging, reserving and notifying together',
+  },
+  {
+    id: 'debt/file-length', severity: 'warn', tier: 'structure',
+    title: 'file over 300 lines',
+    fix: 'split the file by the responsibility each part carries',
+    why: 'a file past one screenful hides its own shape, so a reader cannot tell where one job ends and the next begins',
+    later: 'unrelated changes keep landing in the same file and collide, review by review',
+    horizon: 'slows every read',
+    ask: 'what jobs does this file do, and which one could move out first?',
+    goodExample: 'one module per job, each short enough to read whole',
+    badExample: 'orders, pricing and emails all living in one 500-line file',
+  },
+  {
+    id: 'debt/repeated-block', severity: 'warn', tier: 'structure',
+    title: 'six-line block repeated',
+    fix: 'extract the repeated block into one named helper',
+    why: 'the same steps written twice must be kept in step by hand, and copies written by hand drift apart',
+    later: 'a fix lands in one copy and the other keeps the bug, or the copies quietly stop agreeing',
+    horizon: 'costs the next change',
+    ask: 'what do these copies do together, and what name would the shared step carry?',
+    goodExample: '`assertShipped(order)` called from both paths instead of copied lines',
+    badExample: 'the same six validation lines copied into two functions',
+  },
+  {
+    id: 'debt/magic-number', severity: 'warn', tier: 'structure',
+    title: 'magic number',
+    fix: 'name the number for what it stands for',
+    why: 'a bare number gives the reader nothing to check it against, so what it means has to be guessed',
+    later: 'the number changes in one place while the matching value elsewhere is missed, or it is copied where it means something else',
+    horizon: 'slows every read',
+    ask: 'what does this number stand for, and where should its name live?',
+    goodExample: '`MAX_RETRIES = 3` named once and used by name',
+    badExample: '`setTimeout(fn, 30000)` with no name for the wait',
+  },
+  {
+    id: 'debt/hub-module', severity: 'warn', tier: 'structure',
+    title: 'module many files import',
+    fix: 'split the hub so each importer takes only the part it uses',
+    why: 'when many files depend on one module, a single change there can break every importer at once',
+    later: 'nobody dares touch the hub, so unrelated jobs pile into it and it grows more central still',
+    horizon: 'costs the next change',
+    ask: 'what do all these importers really share, and what could each take separately?',
+    goodExample: 'small modules per job, so a pricing change reaches only pricing',
+    badExample: 'one `utils` module imported by forty files for twelve unrelated jobs',
+  },
+  {
+    id: 'debt/untested-module', severity: 'warn', tier: 'structure',
+    title: 'changed module has no test beside it',
+    fix: 'add a test beside the module or say what covers it',
+    why: 'a module with no test beside it can break and nothing fails, so the breakage is found by people using it',
+    later: 'each change to it is a surprise risk, and refactoring it means watching every call by hand',
+    horizon: 'costs a debug session',
+    ask: 'what behaviour of this module would you want a failing test to name?',
+    goodExample: '`pricing.ts` beside `pricing.test.ts` asserting the promised totals',
+    badExample: '`pricing.ts` changed with no test file naming pricing at all',
   },
 ];
 

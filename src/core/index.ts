@@ -125,6 +125,7 @@ export { checkBoundaries } from './boundaries.js';
 export { checkPurity, deterministicFiles } from './purity.js';
 export { checkEscapes } from './escapes.js';
 export { checkCognitive } from './cognitive.js';
+export { checkDebt } from './debt.js';
 export { checkSlop } from './slop.js';
 
 export { detectLayersOf, scanSources, sourceFileOf } from './scan.js';
