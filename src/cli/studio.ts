@@ -42,7 +42,7 @@ export interface StudioOptions {
 
 interface StudioPayloads {
   readonly state: { readonly state: FactoryState; readonly verdict: string; readonly allowedActions: readonly FactoryAction[]; readonly gates: AdvanceGates };
-  readonly scan: { readonly verdict: string; readonly files: number; readonly blocking: number; readonly warnings: number };
+  readonly scan: { readonly verdict: string; readonly files: number; readonly blocking: number; readonly warnings: number; readonly openDecisions: number };
   readonly proof: unknown;
   readonly trace: { readonly moves: number; readonly last: unknown };
   readonly spec: { readonly digest: string };
@@ -121,6 +121,7 @@ function loadStudioData(root: string): StudioData | { readonly error: string } {
     trace: moves,
     digest: read.digest,
     stops: collected.facts.stops,
+    decisions: collected.facts.open,
   });
 
   return {
@@ -132,6 +133,7 @@ function loadStudioData(root: string): StudioData | { readonly error: string } {
         files: view.files,
         blocking: view.change.blocking,
         warnings: view.change.warnings,
+        openDecisions: view.decisions.length,
       },
       proof: proof.payload,
       trace: { moves: moves.length, last: moves.at(-1) },

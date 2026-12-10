@@ -120,6 +120,21 @@ export { hotspotScore, rankHotspots } from './hotspots.js';
 export type { Hotspot } from './hotspots.js';
 
 export {
+  REVIEW_DECISIONS,
+  fingerprintOf,
+  findingFingerprint,
+  formatReviewLedger,
+  isReviewRecord,
+  latestDecisions,
+  lineTextOf,
+  openDecisions,
+  parseReviewLedger,
+  quietAcceptedFindings,
+  recordForFinding,
+} from './review.js';
+export type { OpenDecision, ReviewDecision, ReviewRecord } from './review.js';
+
+export {
   CARD_CHUNKS,
   CARD_WIDTH,
   WATCH_WIDTH,

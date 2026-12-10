@@ -40,6 +40,7 @@ import { serveMcp } from './mcp.js';
 import { loadProject, pipScript, readFactoryState, readVerifiedSpec } from './project.js';
 import { collectFindings, type ScanRequest } from './scan.js';
 import { studioCommand, studioPort } from './studio.js';
+import { review } from './review.js';
 import { watch } from './watch.js';
 import { DEFAULT_RUNS, DEFAULT_SEED, DEFAULT_STEPS, prove, type ProveOptions } from './prove.js';
 
@@ -56,6 +57,13 @@ commands:
   glance [--diff]       the 4-chunk 2-second card: state, intent, top-3 hotspots, next move
   watch [--diff]        a live one-line strip; --diff follows the change, --once prints once
   intent [--yes|--no]   read the plain-English intent check, or record its answer
+  review                list findings still waiting on a person's decision (.pippy/review.jsonl)
+  review --accept <n> --reason "<why>"
+                        accept open decision <n> as a declared exception; later scans quiet it
+  review --fixed|--ask <n> [--reason "<why>"]
+                        record a fix or leave the question open for a person
+  review [--fingerprint <fp>|--rule <id> --path <p> [--line <n>]]
+                        name the finding instead of its open-list number
   spec show [--json]    print the locked spec
   spec verify           check the spec against its lock (exit 2 when tampered)
   spec lock             re-lock the spec after a reviewed change
@@ -118,6 +126,14 @@ interface CliOptions {
   readonly mutants: boolean;
   readonly noMutants: boolean;
   readonly strict: boolean;
+  readonly accept: boolean;
+  readonly fixed: boolean;
+  readonly ask: boolean;
+  readonly reason: string | null | undefined;
+  readonly rule: string | null | undefined;
+  readonly path: string | null | undefined;
+  readonly line: string | null | undefined;
+  readonly fingerprint: string | null | undefined;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -165,6 +181,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return watchCommand(root, options);
     case 'intent':
       return emit(intent(root, { yes: options.yes, no: options.no, json: options.json }), options.json);
+    case 'review':
+      return reviewCommand(root, rest, options);
     case 'explain':
       return explainCommand(rest, options);
     case 'scan':
@@ -219,6 +237,14 @@ function parseOptions(args: readonly string[]): CliOptions {
     mutants: args.includes('--mutants'),
     noMutants: args.includes('--no-mutants'),
     strict: args.includes('--strict'),
+    accept: args.includes('--accept'),
+    fixed: args.includes('--fixed'),
+    ask: args.includes('--ask'),
+    reason: valueOf(args, '--reason'),
+    rule: valueOf(args, '--rule'),
+    path: valueOf(args, '--path'),
+    line: valueOf(args, '--line'),
+    fingerprint: valueOf(args, '--fingerprint'),
   };
 }
 
@@ -491,6 +517,40 @@ function scanCommand(root: string, options: CliOptions): number {
  * the known ids, because an explanation invented for a missing rule would be
  * exactly the unreasoned advice this command exists to replace.
  */
+/**
+ * `pippy review`: list what waits on a person, or append one person's word.
+ * The finding is its open-list number, or named by fingerprint, rule and path.
+ */
+function reviewCommand(root: string, args: readonly string[], options: CliOptions): number {
+  const flags = [options.accept, options.fixed, options.ask];
+  const decision = options.accept ? 'accepted' : options.fixed ? 'fixed' : options.ask ? 'ask' : undefined;
+  const numberArg = args.find((argument) => /^\d+$/.test(argument));
+  const lineNumber = options.line === undefined ? undefined : Number(options.line);
+  if (options.reason === null) writeError('--reason needs a value');
+  if (options.rule === null) writeError('--rule needs a value');
+  if (options.path === null) writeError('--path needs a value');
+  const badLine = options.line !== undefined && (lineNumber === undefined || !Number.isInteger(lineNumber) || lineNumber < 1);
+  if (badLine) {
+    writeError(`--line must be a whole number above zero, not '${options.line}'`);
+    return 1;
+  }
+  if (options.fingerprint === null) writeError('--fingerprint needs a value');
+  const missingValue = options.reason === null || options.rule === null || options.path === null || options.fingerprint === null;
+  if (missingValue) return 1;
+  const outcome = review(root, {
+    decision,
+    conflicting: flags.filter(Boolean).length > 1,
+    reason: options.reason,
+    index: numberArg === undefined ? undefined : Number(numberArg),
+    fingerprint: options.fingerprint,
+    rule: options.rule,
+    path: options.path,
+    line: options.line === undefined ? undefined : lineNumber,
+    json: options.json,
+  });
+  return emit(outcome, options.json);
+}
+
 function explainCommand(args: readonly string[], options: CliOptions): number {
   const ruleId = args.find((argument) => !argument.startsWith('-'));
   const known = RULES.map((rule) => rule.id).join(', ');

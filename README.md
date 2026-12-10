@@ -22,9 +22,18 @@ the prebuilt release tarball (checksum verified, Node >= 22 required), and
 curl -fsSL https://raw.githubusercontent.com/ChindanaiNaKub/pippy-factory/main/install.sh | sh
 pippy init                   # brief this repository and wire your agents
 pippy glance                 # the 2-second card
+pippy review                 # findings waiting on your decision
 pippy studio                 # open the local visual page
 pippy step pass              # pass the current step
 ```
+
+`pippy review` lists the findings still waiting on a person and records one
+person's word — `pippy review --accept|--fixed|--ask <n> --reason "<why>"` —
+in `.pippy/review.jsonl`, fingerprinted by rule, path and a short hash of the
+flagged line. An accepted reason is the project's declared exception: later
+scans stop repeating that finding until a later decision supersedes it. The
+glance card, the studio page and the Ship intent question all name the
+decisions still open.
 
 With npm, `npx pippy-factory init` and `npm install -g pippy-factory` do the
 same. From a checkout, run `npm ci && npm run build` first, then call

@@ -44,7 +44,8 @@ describe('pippy glance, watch and intent end to end', () => {
     assert.equal(result.status, 0, result.stderr);
     const lines = result.stdout.trimEnd().split('\n');
     assert.equal(lines.length, 4);
-    assert.match(lines[0] ?? '', /^pippy · needs a look · ◉─○─○─○─○ · Brief · 0 stopping · 1 advisory · \d+ files$/);
+    // PIF-39 decision-ledger: the status line also names the open decision waiting on a person.
+    assert.match(lines[0] ?? '', /^pippy · needs a look · ◉─○─○─○─○ · Brief · 0 stopping · 1 advisory · \d+ files · 1 open decision$/);
     assert.match(lines[2] ?? '', /^Hotspots 1 src\/core\/bad\.ts:1 boundary\/import/);
     assert.match(lines[3] ?? '', /^Next src\/core\/bad\.ts:1 boundary\/import · /);
   });

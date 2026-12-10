@@ -4,6 +4,7 @@ import { countFindings, DEFAULT_STOPPING_RULES, type Finding } from './findings.
 import type { IntentVerification } from './intent.js';
 import { STATE_INVARIANTS, FACTORY_ACTIONS, type FactoryAction, type FactoryState, type StepStatus } from './state.js';
 import { FACTORY_STEPS, stepDefinition, type FactoryStep } from './steps.js';
+import type { OpenDecision } from './review.js';
 import type { TraceMove } from './trace.js';
 
 /** The proof facts the page needs, already read from a proof the CLI can run. */
@@ -47,6 +48,8 @@ export interface StudioView {
     readonly last: TraceMove | undefined;
   };
   readonly intent: IntentVerification;
+  /** Findings still waiting on a person's ledger decision, with the latest word on each. */
+  readonly decisions: readonly OpenDecision[];
 }
 
 export interface StudioInputs {
@@ -61,6 +64,8 @@ export interface StudioInputs {
   readonly digest: string;
   /** The stopping policy in force; findings outside it advise instead of blocking. */
   readonly stops?: readonly string[];
+  /** Open ledger decisions, when the caller read the scan facts. */
+  readonly decisions?: readonly OpenDecision[];
 }
 
 const STATUS_MARKERS: Readonly<Record<StepStatus, string>> = {
@@ -107,6 +112,7 @@ export function studioView(input: StudioInputs): StudioView {
     proof: input.proof,
     trace: { moves: input.trace, last: input.trace.at(-1) },
     intent: input.intent,
+    decisions: input.decisions ?? [],
   };
 }
 
@@ -140,7 +146,7 @@ a { color: var(--accent); }
 .panel { background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
 .panel.machine { grid-column: 1; grid-row: 1 / span 2; }
 .panel.change, .panel.proof { grid-column: 2; }
-.panel.trace { grid-column: 1 / -1; }
+.panel.trace, .panel.decisions { grid-column: 1 / -1; }
 .steps, .findings { list-style: none; margin: 0; padding: 0; }
 .steps li { display: flex; gap: 10px; align-items: baseline; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .steps li:last-child { border-bottom: 0; }
@@ -195,6 +201,19 @@ function changePanel(view: StudioView): string {
   return panel('Change', `${head}<ul class="findings">${rows}</ul>${rest}`, 'change');
 }
 
+function decisionsPanel(view: StudioView): string {
+  if (view.decisions.length === 0) {
+    return panel('Decisions', '<p class="muted">no open decisions · decide one with <code>pippy review</code></p>', 'decisions');
+  }
+  const rows = view.decisions
+    .map((decision) => {
+      const state = decision.decision === 'ask' ? `asked${decision.reason === '' ? '' : `: ${decision.reason}`}` : 'undecided';
+      return `<li><span class="dot active">?</span><div><div class="fl"><code>${escapeHtml(decision.finding.path)}:${decision.finding.line}</code><strong>${escapeHtml(decision.finding.rule)}</strong></div><div class="muted fm">${escapeHtml(decision.finding.message)} · ${escapeHtml(state)} · decide with <code>pippy review</code></div></div></li>`;
+    })
+    .join('');
+  return panel('Decisions', `<p>${view.decisions.length} open · a person decides with <code>pippy review --accept|--fixed|--ask &lt;n&gt; --reason "…"</code></p><ul class="findings">${rows}</ul>`, 'decisions');
+}
+
 function proofPanel(view: StudioView): string {
   const on = view.proof.verdict === 'pass';
   const chips = STATE_INVARIANTS.map((invariant) => `<span class="chip${on ? '' : ' off'}">${escapeHtml(invariant.id)}</span>`).join('');
@@ -230,7 +249,7 @@ export function studioHtml(view: StudioView): string {
     `<style>${STYLES}</style></head><body>`,
     head,
     intent,
-    `<div class="grid">${machinePanel(view)}${changePanel(view)}${proofPanel(view)}${tracePanel(view)}</div>`,
+    `<div class="grid">${machinePanel(view)}${changePanel(view)}${proofPanel(view)}${decisionsPanel(view)}${tracePanel(view)}</div>`,
     foot,
     '</body></html>',
   ].join('\n');

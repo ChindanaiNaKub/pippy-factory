@@ -50,6 +50,7 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
     transitions: read.spec.transitions.length,
     specDigest: digest,
     intent,
+    openDecisions: facts.open.length,
   });
 
   return {
@@ -70,6 +71,15 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
         reason: intent.reason,
       },
       chunks: card.chunks,
+      openDecisions: facts.open.map((decision) => ({
+        fingerprint: decision.fingerprint,
+        path: decision.finding.path,
+        line: decision.finding.line,
+        rule: decision.finding.rule,
+        message: decision.finding.message,
+        decision: decision.decision ?? 'undecided',
+        reason: decision.reason,
+      })),
       hotspots: rankHotspots(facts.findings).map((hotspot) => ({
         rank: hotspot.rank,
         path: hotspot.finding.path,

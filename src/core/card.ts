@@ -28,6 +28,8 @@ export interface CardInput {
   readonly specDigest: string;
   readonly intent: IntentVerification;
   readonly evidence?: GateEvidence;
+  /** Open ledger decisions waiting on a person, when the caller read them. */
+  readonly openDecisions?: number;
 }
 
 export type CardChunkId = 'status' | 'intent' | 'hotspots' | 'next';
@@ -104,8 +106,9 @@ export function agentDiagnostics(findings: readonly Finding[], limit = 4): strin
 function statusChunk(input: CardInput, verdict: CardVerdict): string {
   const bar = FACTORY_STEPS.map((step) => stepMark(input.state.statuses[step])).join('─');
   const where = isComplete(input.state) ? 'all five passed' : stepDefinition(input.state.step).title;
+  const held = (input.openDecisions ?? 0) > 0 ? ` · ${input.openDecisions} open decision${input.openDecisions === 1 ? '' : 's'}` : '';
   return fit(
-    `pippy · ${verdict} · ${bar} · ${where} · ${input.counts.blocking} stopping · ${input.counts.warnings} advisory · ${input.files} files`,
+    `pippy · ${verdict} · ${bar} · ${where} · ${input.counts.blocking} stopping · ${input.counts.warnings} advisory · ${input.files} files${held}`,
     CARD_WIDTH,
   );
 }

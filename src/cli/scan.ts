@@ -2,9 +2,13 @@ import {
   checkTamper,
   effectiveStoppingRules,
   layersWithLocked,
+  lineTextOf,
   mergeScopes,
+  openDecisions,
   parseDiffEdits,
   parseLayerProfile,
+  parseReviewLedger,
+  quietAcceptedFindings,
   parseUnifiedDiff,
   resolveLayers,
   scanSources,
@@ -15,9 +19,11 @@ import {
   type Finding,
   type GateEvidence,
   type LayerModel,
+  type OpenDecision,
+  type ReviewRecord,
   type ScanVerdict,
 } from '../core/index.js';
-import { pippyPaths, readJson, readPathAliases, readSourceTexts, readWorkingDiff } from '../shell/index.js';
+import { pippyPaths, readJson, readPathAliases, readSourceTexts, readText, readWorkingDiff } from '../shell/index.js';
 import { readVerifiedSpec } from './project.js';
 
 export interface ScanRequest {
@@ -36,6 +42,12 @@ export interface ScanFacts {
   readonly verdict: ScanVerdict;
   /** The stopping policy this scan ran under, from .pippy/review.json or --strict. */
   readonly stops: readonly string[];
+  /** Every decision in .pippy/review.jsonl, in the order it was made. */
+  readonly records: readonly ReviewRecord[];
+  /** Findings still waiting on a person's decision, accepted ones already quieted out. */
+  readonly open: readonly OpenDecision[];
+  /** The flagged line's own text, for fingerprinting a finding by what it says. */
+  readonly textAt: (path: string, line: number) => string | undefined;
 }
 
 /**
@@ -60,6 +72,24 @@ export type ScanCollection = { readonly facts: ScanFacts } | { readonly error: s
 export function collectFindings(root: string, request: ScanRequest): ScanCollection {
   const { sources, unreadable, truncated } = readSourceTexts(root);
   // A verified locked spec pins the layer model; without one, a declared profile wins over the recommendation.
+  const textAt = lineTextOf(sources);
+  // The ledger is the project's declared exceptions: accepted findings are
+  // quieted here, once, so scan, glance, studio and the hooks all agree.
+  const ledgerText = readText(pippyPaths(root).reviewLedger);
+  const records = ledgerText === undefined ? [] : parseReviewLedger(ledgerText);
+  if (records === undefined) return { error: '.pippy/review.jsonl is not a decision ledger; fix or remove the malformed line' };
+  const quiet = (findings: readonly Finding[]): Finding[] => quietAcceptedFindings(findings, records, textAt);
+  const factsOf = (findings: Finding[]): ScanFacts => ({
+    findings,
+    files: sources.length,
+    layers,
+    evidence,
+    verdict: scanVerdict(findings, evidence, stops),
+    stops,
+    records,
+    open: openDecisions(findings, records, textAt),
+    textAt,
+  });
   const locked = readVerifiedSpec(pippyPaths(root));
   const declared = readJson(pippyPaths(root).layers);
   const layers =
@@ -72,7 +102,7 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
 
   if (!request.diff && !request.staged && request.base === undefined) {
     const report = scanSources(sources, layers, aliases, undefined, stops);
-    return { facts: { findings: report.findings, files: sources.length, layers, evidence, verdict: scanVerdict(report.findings, evidence, stops), stops } };
+    return { facts: factsOf(quiet(report.findings)) };
   }
 
   const working = readWorkingDiff(root, {
@@ -95,6 +125,6 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
   // which modules this change touched, not which exist.
   const report = scanSources(sources, layers, aliases, scope, stops);
   // Tamper is about the diff itself - a changed spec, a deleted test - so it is not scope-filtered.
-  const findings = [...withinScope(report.findings, scope), ...checkTamper(parseDiffEdits(working.text))];
-  return { facts: { findings, files: sources.length, layers, evidence, verdict: scanVerdict(findings, evidence, stops), stops } };
+  const findings = quiet([...withinScope(report.findings, scope), ...checkTamper(parseDiffEdits(working.text))]);
+  return { facts: factsOf(findings) };
 }

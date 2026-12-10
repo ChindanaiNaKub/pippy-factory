@@ -15,6 +15,7 @@ export interface PippyPaths {
   readonly native: string;
   readonly review: string;
   readonly layers: string;
+  readonly reviewLedger: string;
 }
 
 export function pippyPaths(root: string): PippyPaths {
@@ -30,6 +31,7 @@ export function pippyPaths(root: string): PippyPaths {
     native: join(dir, 'native.json'),
     review: join(dir, 'review.json'),
     layers: join(dir, 'layers.json'),
+    reviewLedger: join(dir, 'review.jsonl'),
   };
 }
 
