@@ -1,13 +1,16 @@
 ---
 name: pippy
-description: Use pippy-factory to push a change through the Brief, Build, Clean, Prove and Ship gates on the local machine.
+description: Use pippy-factory as a sensor that advises while a change passes the Brief, Build, Clean, Prove and Ship checkpoints on the local machine.
 ---
 
 # pippy skill
 
 You are working in a project that uses pippy-factory. Keep using the tools you
-already have. pippy sits underneath them as sensors and gates; it does not
-replace your agent or call a service. Everything runs on the local machine.
+already have, and keep prompting your agent as you normally would. pippy sits
+underneath as one sensor: it does not replace your agent, drive it, or call a
+service. It reads each change, names the slop and the shapes that become bugs
+or debt later, and explains why — then a person decides. Everything runs on
+the local machine.
 
 ## The loop
 
@@ -19,21 +22,29 @@ replace your agent or call a service. Everything runs on the local machine.
    lines that are right for this change and weigh the rest; a finding advises
    by default and does not refuse the step. Only a rule named in
    `.pippy/review.json` stops a change (by default only `integrity/secret`),
-   plus boundary edges when a profile is declared in `.pippy/layers.json`,
+   plus `boundary/import` when a layer profile is declared in
+   `.pippy/layers.json`,
    and `--strict` on scan, glance, watch, step, prove or hook restores the old
    answer where every historically blocking rule stops (other commands,
    including studio, take no `--strict`). Exit 0 is ready, advice included; exit 2
    means a stopping finding, refused evidence or a tampered spec lock.
-4. Run `pippy prove`. A blocked proof prints the seed and the replay command.
-5. Ask a person to answer the intent check with `pippy intent --yes` or
+   To go deeper on any line, run `pippy explain <rule-id>` for its bad and good
+   example and the question to ask.
+4. For advice you judge acceptable as it stands, record one person's word with
+   `pippy review --accept|--fixed|--ask <n> --reason "<why>"`. The reason lands
+   in the committed ledger `.pippy/review.jsonl` and quiets that exact finding
+   until a later decision supersedes it, so the same question is not re-asked.
+5. Run `pippy prove`. A blocked proof prints the seed and the replay command.
+6. Ask a person to answer the intent check with `pippy intent --yes` or
    `--no` before Ship. Never answer it yourself.
-6. Pass the current step with `pippy step pass` when no stopping finding
+7. Pass the current checkpoint with `pippy step pass` when no stopping finding
    stands and the proof passes. Advisory findings may remain — they are
-   advice recorded for a person to weigh, not a gate you must silence.
+   advice recorded for a person to weigh, not a checkpoint you must silence.
 
-A state moves only forward, one step at a time, through Brief, Build, Clean,
-Prove and Ship. `pippy step fail` blocks the current step, `retry` unblocks it
-and `restart` begins again. An agent cannot skip a gate.
+A state moves only forward, one checkpoint at a time, through Brief, Build, Clean,
+Prove and Ship. `pippy step fail` blocks the current checkpoint, `retry` unblocks it
+and `restart` begins again. An agent cannot skip a checkpoint, but advisory
+findings never refuse one.
 
 ## Reading a finding
 
@@ -51,6 +62,10 @@ hand-edited state.
 
 ## Helpers
 
+- `pippy review` lists findings still waiting on a person's decision; its
+  `--accept|--fixed|--ask` writes the decision and reason to the ledger.
+- `pippy explain <rule-id>` prints one rule's why, later cost, horizon, ask and
+  bad and good examples.
 - `pippy watch --once` prints the same card as one line.
 - `pippy studio` opens a read-only local page with the machine, the change, the
   proof and the trace. It never moves a step or records the intent answer.

@@ -331,7 +331,7 @@
   <div class="wrap">
     <p class="eyebrow">pippy-factory · local-first</p>
     <h1>Ship code that is actually done.</h1>
-    <p class="lede">Your agent writes. pippy checks, explains and gates the change - five steps, one decision, all on your machine.</p>
+    <p class="lede">Your agent writes whatever you ask. pippy watches underneath - one sensor that explains, advises and asks why, all on your machine.</p>
     <div class="start">Read <a href="https://github.com/ChindanaiNaKub/pippy-factory/blob/main/docs/SKILL.md">docs/SKILL.md</a> and set up pippy-factory in this project.</div>
     <div class="hero-links">
       <a href="#why">Why use it</a>
@@ -342,8 +342,8 @@
 
     <figure class="figure breakout" id="rail-figure">
       <div class="fig-scroll">
-        <svg viewBox="0 0 750 220" width="100%" role="img" aria-label="A five-step rail: Brief, Build, Clean, Prove, Ship. Build is the active step. The change moves one step at a time, and a person answers the intent check before Ship. Tap a step to inspect it.">
-        <text x="20" y="24" class="k">ONE CHANGE · FIVE GATES</text>
+        <svg viewBox="0 0 750 220" width="100%" role="img" aria-label="A five-checkpoint rail: Brief, Build, Clean, Prove, Ship. Build is the active checkpoint. Advice never moves the rail backward, and a person answers the intent check before Ship. Tap a checkpoint to inspect it.">
+        <text x="20" y="24" class="k">ONE CHANGE · FIVE CHECKPOINTS · ADVICE NEVER REFUSES</text>
 
         <line x1="83" y1="88" x2="667" y2="88" class="link" stroke-width="1.5"/>
         <line id="rail-progress" x1="83" y1="88" x2="667" y2="88" class="rail-progress" stroke-dasharray="584" stroke-dashoffset="438"/>
@@ -355,14 +355,14 @@
           <path class="tick" d="M114 76 l5 5 l9 -11"/>
         </g>
 
-        <g class="rail-node is-active" data-step="1" tabindex="0" role="button" aria-current="step" aria-label="Build: guard every edit against the dependency rule, core purity and compiler escapes">
+        <g class="rail-node is-active" data-step="1" tabindex="0" role="button" aria-current="step" aria-label="Build: watch every edit for the dependency rule, core purity and compiler escapes, and advise with the reason">
           <rect x="166" y="62" width="126" height="52" rx="10" class="node"/>
           <text x="178" y="80" class="t-micro">02</text>
           <text x="178" y="100" class="t-title">Build</text>
           <path class="tick" d="M260 76 l5 5 l9 -11"/>
         </g>
 
-        <g class="rail-node" data-step="2" tabindex="0" role="button" aria-label="Clean: strip slop until the scan is silent">
+        <g class="rail-node" data-step="2" tabindex="0" role="button" aria-label="Clean: name the slop and weigh each finding">
           <rect x="312" y="62" width="126" height="52" rx="10" class="node"/>
           <text x="324" y="80" class="t-micro">03</text>
           <text x="324" y="100" class="t-title">Clean</text>
@@ -403,10 +403,10 @@
         </p>
         <div class="rail-controls">
           <button type="button" class="rail-toggle" id="rail-toggle" aria-pressed="true">Pause</button>
-          <span>Tap a step to inspect it.</span>
+          <span>Tap a checkpoint to inspect it.</span>
         </div>
       </div>
-      <figcaption>One step is active. It moves forward only, by the moves the locked spec allows.</figcaption>
+      <figcaption>One checkpoint is active. It moves forward only, by the moves the locked spec allows; advisory findings never refuse it.</figcaption>
     </figure>
   </div>
 </header>
@@ -449,8 +449,8 @@
           <line x1="27" y1="24" x2="32" y2="29"/>
           <line x1="32" y1="24" x2="27" y2="29"/>
         </svg>
-        <h3>One gate, not five</h3>
-        <p>Terminal, hook, MCP and studio all move through the same decision, so none can skip a check.</p>
+        <h3>Advice first, one refusal</h3>
+        <p>33 rules advise with a why, a later cost and a question. Only a secret in source stops a change by default.</p>
       </div>
 
       <div class="card">
@@ -468,7 +468,9 @@
     </div>
 
     <ul class="stats" style="margin-top: 26px;">
-      <li><b>5</b> gates</li>
+      <li><b>5</b> checkpoints</li>
+      <li><b>33</b> rules</li>
+      <li><b>1</b> stops by default</li>
       <li><b>4</b> moves</li>
       <li><b>11</b> reachable states</li>
       <li><b>6</b> locked invariants</li>
@@ -481,7 +483,7 @@
   <div class="wrap">
     <p class="kicker">02 · how it works</p>
     <h2>One command, then one card.</h2>
-    <p class="say">The card names the next command every time. Repair until the scan is silent, prove the machine, then move one step.</p>
+    <p class="say">The card names the next command every time. Fix what is right, decide the rest once with your reason, prove the machine, then move one checkpoint.</p>
 
     <div class="terminal" role="img" aria-label="Commands to install and use pippy">
       <div class="line c"># install once, then brief the repo and wire the agents you already use</div>
@@ -491,7 +493,7 @@
       <div class="line c"># state, intent, hotspots, next command</div>
       <div class="line cmd">pippy glance</div>
       <span class="gap"></span>
-      <div class="line c"># repair until this prints nothing</div>
+      <div class="line c"># weigh each line: fix it, or record why it stands</div>
       <div class="line cmd">pippy scan --agent</div>
       <span class="gap"></span>
       <div class="line c"># why one rule matters, before you trust the fix</div>
@@ -500,31 +502,31 @@
       <div class="line c"># decide a finding once; your reason is the project's exception</div>
       <div class="line cmd">pippy review --accept 1 --reason "the shell seam is intentional here"</div>
       <span class="gap"></span>
-      <div class="line c"># replay the machine, then move one step</div>
+      <div class="line c"># replay the machine, then move one checkpoint</div>
       <div class="line cmd">pippy prove</div>
       <div class="line cmd">pippy step pass</div>
     </div>
 
     <div class="glance">
-      <div class="chunk"><span class="tag">1 state</span><span class="val"><b>blocked</b> · ◉─◉─○─○─○ · Build · 2 blocking · 12 files</span></div>
+      <div class="chunk"><span class="tag">1 state</span><span class="val"><b>needs a look</b> · ◉─◉─○─○─○ · Build · 0 stopping · 2 advisory · 12 files</span></div>
       <div class="chunk"><span class="tag">2 intent</span><span class="val">Core stays pure, and the Shell keeps every side effect.</span></div>
       <div class="chunk"><span class="tag">3 hotspots</span><span class="val">src/core/order.ts:1 boundary/import · +3 more</span></div>
       <div class="chunk"><span class="tag">4 next</span><span class="val">move the import outward · 6 invariants · spec locked</span></div>
     </div>
-    <p class="say" style="margin-top: 14px; font-size: 14px;">Before Ship, a person answers the intent check. <code>pippy intent --yes</code> is theirs to run, never the agent's.</p>
-    <p class="say" style="margin-top: 8px; font-size: 14px;">Declare a layer profile in <code>.pippy/layers.json</code> and its forbidden edges stop a change; without one, pippy recommends a profile and only advises.</p>
+    <p class="say" style="margin-top: 14px; font-size: 14px;">A finding carries its reason, not just a repair: <code>boundary/import</code> · why the Core depends on Shell details · later, every Shell refactor risks Core behaviour (costs the next change) · ask: what does Core need here, and can Shell provide it through an interface Core owns?</p>
+    <p class="say" style="margin-top: 8px; font-size: 14px;">Accept a finding with your reason and the decision is remembered in <code>.pippy/review.jsonl</code>, so the same question is not asked twice. Before Ship, a person answers the intent check: <code>pippy intent --yes</code> is theirs to run, never the agent's.</p>
   </div>
 </section>
 
 <section>
   <div class="wrap">
     <p class="kicker">03 · one decision</p>
-    <h2>Every way in meets the same gate.</h2>
+    <h2>Every way in meets the same decision.</h2>
     <p class="say">A check is only useful if it holds everywhere. pippy keeps the move in one place, <code>advance()</code>, and every surface calls it.</p>
 
     <figure class="figure">
       <div class="fig-scroll">
-        <svg viewBox="0 0 750 260" width="100%" role="img" aria-label="Four ways in: the terminal, an agent hook, an MCP tool and the read-only studio page. The first three converge on advance(), the one decision, which feeds the five-step machine. The studio reads the same decision.">
+        <svg viewBox="0 0 750 260" width="100%" role="img" aria-label="Four ways in: the terminal, an agent hook, an MCP tool and the read-only studio page. The first three converge on advance(), the one decision, which feeds the five-checkpoint machine. The studio reads the same decision.">
         <text x="20" y="22" class="k">FOUR WAYS IN · ONE DECISION</text>
 
         <rect x="20" y="44" width="180" height="38" rx="8" class="node"/>
@@ -550,13 +552,13 @@
         <rect x="260" y="44" width="196" height="182" rx="14" class="accent-soft accent"/>
         <text x="358" y="120" text-anchor="middle" class="t-title accent-fill" font-size="18">advance()</text>
         <text x="358" y="142" text-anchor="middle" class="t-sub">the one decision</text>
-        <text x="358" y="164" text-anchor="middle" class="t-micro">same gates</text>
-        <text x="358" y="180" text-anchor="middle" class="t-micro">same refusals</text>
+        <text x="358" y="164" text-anchor="middle" class="t-micro">same advice</text>
+        <text x="358" y="180" text-anchor="middle" class="t-micro">same stopping policy</text>
 
         <path d="M456 135 H496" class="link flow" stroke-width="1.5" marker-end="url(#a1)"/>
 
         <rect x="504" y="74" width="226" height="122" rx="12" class="node"/>
-        <text x="520" y="100" class="t-sub" font-weight="600">the five-step machine</text>
+        <text x="520" y="100" class="t-sub" font-weight="600">the five-checkpoint machine</text>
         <circle cx="528" cy="126" r="5" class="accent-fill"/>
         <circle cx="566" cy="126" r="5" fill="var(--ink-3)"/>
         <circle cx="604" cy="126" r="5" fill="none" stroke="var(--line-2)" stroke-width="1.5"/>
@@ -585,7 +587,7 @@
 
     <figure class="figure">
       <div class="fig-scroll">
-        <svg viewBox="0 0 750 330" width="100%" role="img" aria-label="Three checkers on a line from source text to running behavior: SemGuard checks rules on source, Spock explores models and proofs, TanStack Oracles checks running behavior. Below them, pippy is the workflow rail that locks, scans, proves, gates and ships. Vibestack is the agent install and studio surface.">
+        <svg viewBox="0 0 750 330" width="100%" role="img" aria-label="Three checkers on a line from source text to running behavior: SemGuard checks rules on source, Spock explores models and proofs, TanStack Oracles checks running behavior. Below them, pippy is the sensor rail that locks, scans, explains, proves and ships. Vibestack is the agent install and studio surface.">
         <text x="20" y="22" class="k">WHAT EACH TOOL SEES</text>
 
         <line x1="20" y1="54" x2="720" y2="54" class="link" stroke-width="1.5" marker-end="url(#a2)"/>
@@ -612,7 +614,7 @@
 
         <rect x="20" y="196" width="710" height="58" rx="12" class="accent-soft accent"/>
         <text x="36" y="220" class="t-title accent-fill">pippy</text>
-        <text x="84" y="220" class="t-sub">the workflow around the check · lock · scan · prove · gate · ship</text>
+        <text x="84" y="220" class="t-sub">the sensor around the check · lock · scan · explain · prove · ship</text>
         <circle cx="40" cy="238" r="3.5" class="accent-fill"/>
         <circle cx="62" cy="238" r="3.5" fill="var(--ink-3)"/>
         <circle cx="84" cy="238" r="3.5" fill="var(--ink-3)"/>
@@ -679,7 +681,7 @@
       <span>pippy-factory · MIT · no telemetry · zero runtime dependencies</span>
       <a href="../README.md">README</a>
       <a href="getting-started.md">Getting started</a>
-      <a href="steps.md">The five steps</a>
+      <a href="steps.md">The five checkpoints</a>
       <a href="sensors.md">Sensors</a>
       <a href="prove.md">Prove</a>
     </div>
@@ -690,8 +692,8 @@
 (function () {
   var STEPS = [
     { name: "Brief", desc: "Read the repository and lock what must stay true.", cmd: "pippy init" },
-    { name: "Build", desc: "Guard every edit against the dependency rule, core purity and compiler escapes.", cmd: "pippy scan --agent" },
-    { name: "Clean", desc: "Strip slop until the scan is silent.", cmd: "pippy scan --agent" },
+    { name: "Build", desc: "Watch every edit for the dependency rule, core purity and compiler escapes, and advise with the reason.", cmd: "pippy scan --agent" },
+    { name: "Clean", desc: "Name the slop and weigh each finding; advice never refuses the move.", cmd: "pippy scan --agent" },
     { name: "Prove", desc: "Run seeded simulation and every allowed transition against the locked spec.", cmd: "pippy prove" },
     { name: "Ship", desc: "A person answers the intent check before the change leaves.", cmd: "person · pippy intent --yes" },
   ];
@@ -730,7 +732,7 @@
     intent.classList.toggle("is-done", i === DONE);
     if (i === DONE) {
       nameEl.textContent = "Shipped";
-      descEl.textContent = "Five gates passed. The change leaves the factory.";
+      descEl.textContent = "Five checkpoints passed. The change leaves the factory.";
       cmdEl.style.display = "none";
     } else {
       nameEl.textContent = STEPS[i].name;
