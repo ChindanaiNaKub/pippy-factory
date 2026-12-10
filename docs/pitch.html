@@ -34,7 +34,9 @@
     --accent-soft: light-dark(oklch(0.955 0.028 73.2), oklch(0.262 0.028 66.4));
 
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    /* Concrete families first: a browser whose standard font is a monospace
+       family would otherwise answer system-ui with it. */
+    --sans: "Helvetica Neue", Arial, "Liberation Sans", "Segoe UI", Roboto, "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
     --ease: cubic-bezier(0.23, 1, 0.32, 1);
   }
   [data-theme="light"] { color-scheme: light; }
