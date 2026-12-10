@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import { parseSpec, simulate, STEP_DEFINITIONS } from '../src/core/index.js';
+import { DEFAULT_STOPPING_RULES, parseSpec, RULES, simulate, STEP_DEFINITIONS } from '../src/core/index.js';
 
 /**
  * The GitHub Pages site is `docs/index.html`, served at the repository root
@@ -36,7 +36,9 @@ describe('github pages site', () => {
     assert.ok(page.includes(`${spec.transitions.length} moves`), 'the page states the move count');
     assert.ok(page.includes(`${states} reachable states`), 'the page states the reachable state count');
     assert.ok(page.includes(`<b>${spec.invariants.length}</b> locked invariants`), 'the page states the invariant count');
-    assert.ok(page.includes(`<b>${STEP_DEFINITIONS.length}</b> gates`), 'the page states the gate count');
+    assert.ok(page.includes(`<b>${STEP_DEFINITIONS.length}</b> checkpoints`), 'the page states the checkpoint count');
+    assert.ok(page.includes(`<b>${RULES.length}</b> rules`), 'the page states the rule count');
+    assert.ok(page.includes(`<b>${DEFAULT_STOPPING_RULES.length}</b> stops by default`), 'the page states the default stopping count');
   });
 
   it('states the runtime dependency count package.json carries', () => {

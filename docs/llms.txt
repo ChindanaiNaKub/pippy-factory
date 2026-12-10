@@ -10,7 +10,7 @@ One row per markdown page under docs/: page, the one question it answers, its by
 | docs/improvement-research.md | 18649 | What can the system improve? | pippy bench |
 | docs/mcp.md | 2570 | How do I run the MCP server? | pippy mcp |
 | docs/prove.md | 5238 | What does prove check? | pippy prove |
-| docs/sensors.md | 3631 | What do sensors detect? | pippy scan |
-| docs/SKILL.md | 4894 | What is the pippy skill loop? | pippy glance |
-| docs/steps.md | 4265 | What are the five steps? | pippy glance |
+| docs/sensors.md | 5602 | What do sensors detect? | pippy scan |
+| docs/SKILL.md | 5869 | What is the pippy skill loop? | pippy glance |
+| docs/steps.md | 6103 | What are the five steps? | pippy glance |
 | docs/studio.md | 3521 | What does studio show? | pippy studio |
