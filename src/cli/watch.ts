@@ -33,7 +33,7 @@ export async function watch(root: string, options: WatchOptions): Promise<number
     const collected = collectFindings(root, options.request);
     if ('error' in collected) return fail(collected.error, 1);
 
-    const counts = countFindings(collected.facts.findings);
+    const counts = countFindings(collected.facts.findings, collected.facts.stops);
     const line = watchStrip({
       state: state.state,
       counts,

@@ -115,7 +115,7 @@ describe('formal: studio view shows only moves advance() accepts', () => {
     assert.equal(view.step.title, 'Brief');
   });
 
-  it('shows a blocked verdict and the findings the scan handed in', () => {
+  it('shows a needs-a-look verdict and the findings the scan handed in', () => {
     const state = initialState();
     const gates: AdvanceGates = { traceClear: true, scanClear: true, proofClear: true, intentClear: true };
     const view = studioView({
@@ -128,8 +128,8 @@ describe('formal: studio view shows only moves advance() accepts', () => {
       trace: [],
       digest,
     });
-    assert.equal(view.verdict, 'blocked');
-    assert.equal(view.change.blocking, 1);
+    assert.equal(view.verdict, 'needs a look');
+    assert.equal(view.change.blocking, 0);
     assert.equal(view.change.findings[0]?.path, 'src/core/a.ts');
   });
 });

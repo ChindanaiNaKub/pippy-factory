@@ -71,11 +71,12 @@ commands:
   explain <rule-id>     why one rule matters: bad example, cost later, good example, the question to ask
   explain <rule-id> --json
                         the same explanation as JSON, from the one rule table
+  --strict              findings advise instead of stopping, unless named in .pippy/review.json (default: only integrity/secret stops); --strict restores the old block-everything answer
   adapters [--all|--agent <id>] [--dry-run|--remove]
                         wire the agents installed here, or --all for every one
   doctor [--json]       one line per agent: what is wired and the command that fixes it
   mcp                   speak the Model Context Protocol on stdio, for any coding agent
-  hook [agent] [event]  the lifecycle gate an agent hook calls: exit 2 blocks the change
+  hook [agent] [event]  the lifecycle gate an agent hook calls: exit 2 only when a stopping rule, refused evidence, a tampered lock or a failed proof blocks
   prove [options]       simulate seeded runs and check every recorded move against the locked spec
   --seed <seed>           the seed to run (default ${DEFAULT_SEED}); a failing seed replays exactly
   --runs <n>              how many seeds to try (default ${DEFAULT_RUNS})
@@ -88,7 +89,7 @@ commands:
   version               print the version
   help                  print this text
 
-exit codes: 0 ready, 1 error, 2 blocked, refused or spec tampered`;
+exit codes: 0 ready (advice included), 1 error, 2 stopped by a named rule, refused evidence, or spec tampered`;
 
 const HELP_WORDS = new Set<string | undefined>([undefined, 'help', '--help', '-h']);
 
@@ -116,6 +117,7 @@ interface CliOptions {
   readonly open: boolean;
   readonly mutants: boolean;
   readonly noMutants: boolean;
+  readonly strict: boolean;
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -155,7 +157,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     case 'step': {
       const subcommand = rest.find((argument) => !argument.startsWith('-')) ?? 'status';
-      return stepCommand(root, paths, subcommand);
+      return stepCommand(root, paths, subcommand, options);
     }
     case 'glance':
       return emit(glance(root, scanRequestOf(options)), options.json);
@@ -216,11 +218,12 @@ function parseOptions(args: readonly string[]): CliOptions {
     open: args.includes('--open'),
     mutants: args.includes('--mutants'),
     noMutants: args.includes('--no-mutants'),
+    strict: args.includes('--strict'),
   };
 }
 
 function scanRequestOf(options: CliOptions): ScanRequest {
-  return { diff: options.diff, staged: options.staged, base: options.base };
+  return { diff: options.diff, staged: options.staged, base: options.base, strict: options.strict };
 }
 
 function valueOf(args: readonly string[], flag: string): string | null | undefined {
@@ -252,7 +255,7 @@ function proveRequest(options: CliOptions): ProveOptions | { readonly error: str
   const steps = wholeNumber(options.steps, DEFAULT_STEPS);
   if (steps === undefined) return { error: `--steps must be a whole number above zero, not '${options.steps ?? ''}'` };
 
-  return { seed: options.seed ?? DEFAULT_SEED, runs, steps, json: options.json, mutants: !options.noMutants };
+  return { seed: options.seed ?? DEFAULT_SEED, runs, steps, json: options.json, mutants: !options.noMutants, strict: options.strict };
 }
 
 function proveCommand(root: string, options: CliOptions): number {
@@ -297,6 +300,7 @@ function initCommand(root: string, options: CliOptions): number {
   const lock = createSpecLock(spec);
   writeJson(paths.spec, spec);
   writeJson(paths.lock, lock);
+  writeJson(paths.review, { stops: ['integrity/secret'] });
   writeJson(paths.context, project.context);
 
   const step = stepDefinition('brief');
@@ -367,7 +371,7 @@ function hookCommand(args: readonly string[]): number {
   const key = args.find((argument) => !argument.startsWith('-'));
   const event = args.filter((argument) => !argument.startsWith('-'))[1];
   const stdin = readHookInput();
-  const outcome = runHook(hookRoot(stdin), key, event, stdin);
+  const outcome = runHook(hookRoot(stdin), key, event, stdin, { strict: args.includes('--strict') });
   if (outcome.context !== undefined) {
     write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: outcome.context } }));
     return outcome.code;
@@ -423,7 +427,7 @@ function specCommand(specPath: string, lockPath: string, subcommand: string, opt
   return 1;
 }
 
-function stepCommand(root: string, paths: PippyPaths, subcommand: string): number {
+function stepCommand(root: string, paths: PippyPaths, subcommand: string, options: CliOptions): number {
   const actions = FACTORY_ACTIONS as readonly string[];
   if (subcommand !== 'status' && !actions.includes(subcommand)) {
     writeError(`unknown step command: ${subcommand}`);
@@ -446,7 +450,7 @@ function stepCommand(root: string, paths: PippyPaths, subcommand: string): numbe
     return 0;
   }
 
-  const outcome = advance(root, paths, subcommand as FactoryAction);
+  const outcome = advance(root, paths, subcommand as FactoryAction, { strict: options.strict });
   for (const line of outcome.lines) write(line);
   for (const error of outcome.errors) writeError(error);
   return outcome.code;
@@ -454,7 +458,9 @@ function stepCommand(root: string, paths: PippyPaths, subcommand: string): numbe
 
 /**
  * The sensors, in one place, on the whole project or on the lines a change
- * touched. Exit code 2 is what a hook or a person reads: blocked means fix it now.
+ * touched. Exit code 2 is what a hook or a person reads: only findings the
+ * stopping policy names (or refused evidence) stop the change; the rest is
+ * advice printed beside a `needs a look` verdict and exit 0.
  * `--agent` trades the summary for at most four terse repair lines.
  */
 function scanCommand(root: string, options: CliOptions): number {
@@ -464,18 +470,18 @@ function scanCommand(root: string, options: CliOptions): number {
     return 1;
   }
 
-  const { findings, files, layers, evidence, verdict } = collected.facts;
-  const counts = countFindings(findings);
+  const { findings, files, layers, evidence, verdict, stops } = collected.facts;
+  const counts = countFindings(findings, stops);
   const reasons = refusalReasons(evidence);
   if (options.json) {
-    writeJsonLine({ verdict, files, blocking: counts.blocking, warnings: counts.warnings, findings, evidence, reasons });
+    writeJsonLine({ verdict, files, blocking: counts.blocking, warnings: counts.warnings, stops, findings, evidence, reasons });
   } else if (options.agent) {
     if (verdict === 'refuse') for (const reason of reasons.slice(0, 4)) write(`  ${reason}`);
     for (const line of agentDiagnostics(findings)) write(line);
   } else {
     writeScan(counts, findings, files, layers.kind, verdict, reasons);
   }
-  return verdict === 'clean' ? 0 : 2;
+  return verdict === 'blocked' || verdict === 'refuse' ? 2 : 0;
 }
 
 /**
@@ -533,7 +539,7 @@ function writeScan(
   reasons: readonly string[],
 ): void {
   const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
-  write(`pippy scan · ${verdict} · ${plural(counts.blocking, 'blocking finding')} · ${plural(counts.warnings, 'warning')} · ${files} files · ${kind}`);
+  write(`pippy scan · ${verdict} · ${plural(counts.blocking, 'stopping finding')} · ${counts.warnings} advisory · ${files} files · ${kind}`);
   const refused = verdict === 'refuse';
   if (refused) write(`  evidence · ${reasons.join(' · ')}`);
   const shown = findings.slice(0, refused ? 2 : findings.length > 3 ? 2 : 3);

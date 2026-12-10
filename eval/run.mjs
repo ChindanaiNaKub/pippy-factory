@@ -93,7 +93,7 @@ function prepare(task, arm, roots) {
     dir,
     task,
     arm,
-    fixture: { code: gate.status, blocks: gate.status === task.expected.code && text.includes(task.expected.contains) },
+    fixture: { code: gate.status, matches: gate.status === task.expected.code && text.includes(task.expected.contains) },
   };
 }
 
@@ -152,10 +152,10 @@ function main() {
     if (opts.mode === 'dry-run') {
       for (const fixture of fixtures) {
         const { task, arm, fixture: gate } = fixture;
-        process.stdout.write(`${task.id} · ${arm} · ${task.expected.command} ${gate.code} · ${task.expected.contains} · fixture ${gate.blocks ? 'blocks' : 'DOES NOT BLOCK'}\n`);
+        process.stdout.write(`${task.id} · ${arm} · ${task.expected.command} ${gate.code} · ${task.expected.contains} · fixture ${gate.matches ? 'matches' : 'MISMATCH'}\n`);
       }
       process.stdout.write(`${tasks.length} tasks · ${fixtures.length} fixtures · 0 model calls\n`);
-      return fixtures.every((fixture) => fixture.fixture.blocks) ? 0 : 1;
+      return fixtures.every((fixture) => fixture.fixture.matches) ? 0 : 1;
     }
 
     const results = fixtures.map((fixture) => measure(fixture, opts));

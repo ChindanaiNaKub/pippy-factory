@@ -57,7 +57,7 @@ describe('pippy studio end to end', () => {
     assert.deepEqual(state.allowedActions, ['restart'], 'the page offers only the move the CLI would accept');
 
     const scan = JSON.parse((await fetchPath(`${server.url}/api/scan`)).body) as { verdict: string };
-    assert.ok(scan.verdict === 'clean' || scan.verdict === 'blocked');
+    assert.ok(scan.verdict === 'clean' || scan.verdict === 'needs a look' || scan.verdict === 'blocked');
     const proof = JSON.parse((await fetchPath(`${server.url}/api/proof`)).body) as { verdict: string };
     assert.equal(proof.verdict, 'blocked');
     const trace = JSON.parse((await fetchPath(`${server.url}/api/trace`)).body) as { moves: number };

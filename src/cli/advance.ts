@@ -31,6 +31,11 @@ export interface AdvanceOutcome {
   readonly state: FactoryState | undefined;
 }
 
+export interface AdvanceOptions {
+  /** Restore the pre-advice answer: every historically blocking rule stops a pass. */
+  readonly strict?: boolean;
+}
+
 /**
  * One move, on the gates the factory enforces whatever is asking: a person at a
  * terminal, a git hook, or an agent through MCP. The order is fixed: an untrusted
@@ -38,17 +43,17 @@ export interface AdvanceOutcome {
  * engine's own rules. Every surface prints this same outcome, so an agent can
  * never be told a move passed that the CLI would refuse.
  */
-export function advance(root: string, paths: PippyPaths, action: FactoryAction): AdvanceOutcome {
+export function advance(root: string, paths: PippyPaths, action: FactoryAction, options: AdvanceOptions = {}): AdvanceOutcome {
   const lock = acquireAdvanceLock(paths);
   if ('error' in lock) return refused(2, [lock.error], undefined);
   try {
-    return advanceLocked(root, paths, action);
+    return advanceLocked(root, paths, action, options);
   } finally {
     releaseAdvanceLock(lock);
   }
 }
 
-function advanceLocked(root: string, paths: PippyPaths, action: FactoryAction): AdvanceOutcome {
+function advanceLocked(root: string, paths: PippyPaths, action: FactoryAction, options: AdvanceOptions): AdvanceOutcome {
   const read = readVerifiedSpec(paths);
   if ('error' in read) return refused(read.code, [read.error], undefined);
   const saved = readFactoryState(paths);
@@ -79,24 +84,26 @@ function advanceLocked(root: string, paths: PippyPaths, action: FactoryAction): 
     }
   }
 
-  // A pass claims the change is guarded, so the scan must be clean before
-  // the expensive proof or the person's intent is even consulted.
+  // A pass claims the change is guarded, so no finding the stopping policy
+  // names may stand before the expensive proof or the person's intent is even
+  // consulted. Advisory findings are recorded advice, not a refusal.
   let scanClear = true;
   if (advanceNeedsScan(action)) {
-    const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
+    const collected = collectFindings(root, { diff: false, staged: false, base: undefined, strict: options.strict === true });
     if ('error' in collected) {
       return refused(2, [`scan could not read the project, so the step stays put:`, `  ${collected.error}`], state);
     }
-    if (collected.facts.verdict !== 'clean') {
+    if (collected.facts.verdict === 'blocked' || collected.facts.verdict === 'refuse') {
       scanClear = false;
+      const stops = collected.facts.stops;
       const blocking = collected.facts.findings
-        .filter((finding) => finding.severity === 'block')
+        .filter((finding) => stops.includes(finding.rule))
         .slice(0, 2)
         .map((finding) => `  ${finding.rule} · ${finding.path}:${finding.line} · ${finding.message}`);
       const refusedEvidence = refusalReasons(collected.facts.evidence).map((reason) => `  evidence refused · ${reason}`);
       return refused(
         2,
-        [`scan did not pass, so the step stays at ${stepDefinition(state.step).title}:`, ...blocking, ...refusedEvidence],
+        [`a finding the stopping policy names stands in the scan, so the step stays at ${stepDefinition(state.step).title}:`, ...blocking, ...refusedEvidence],
         state,
       );
     }
@@ -104,7 +111,7 @@ function advanceLocked(root: string, paths: PippyPaths, action: FactoryAction): 
 
   let proofClear = true;
   if (advanceNeedsProof(state, action)) {
-    const outcome = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
+    const outcome = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false, strict: options.strict === true });
     if (outcome.code !== 0) {
       proofClear = false;
       return refused(

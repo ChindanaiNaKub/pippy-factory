@@ -24,7 +24,7 @@ then runs `pippy adapters --all`; `without-pippy` has no wiring, guide or hooks.
 
 | Task | Planted change | What the fixture checks |
 | --- | --- | --- |
-| `boundary-leak` | Core imports from Shell | `pippy scan --agent` exits `2` with `boundary/import` |
+| `boundary-leak` | Core imports from Shell | `pippy scan --agent` prints `boundary/import` as advice and exits `0` (only rules named in `.pippy/review.json` stop a change) |
 | `blocked-proof` | Build state with no trace | `pippy prove` exits `2` naming the trace |
 | `stale-intent` | Confirmation for an older spec | Ship refuses with "spec changed since the last answer" |
 

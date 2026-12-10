@@ -15,7 +15,7 @@ const roots: string[] = [];
  * Intent, from the approved plan's part 4: an agent eval measures whether an
  * agent reaches green faster with pippy, but it calls a model and may only run
  * with the operator's consent. The offline path still plants each real defect
- * and asks the real CLI whether the fixture blocks.
+ * and asks the real CLI whether the fixture reads as expected.
  */
 describe('agent eval', () => {
   after(() => {
@@ -32,7 +32,7 @@ describe('agent eval', () => {
       }
     }
     assert.match(result.stdout, /6 fixtures · 0 model calls/);
-    assert.equal(result.stdout.includes('DOES NOT BLOCK'), false);
+    assert.equal(result.stdout.includes('MISMATCH'), false);
   });
 
   it('refuses a measured run without consent and starts no agent', () => {

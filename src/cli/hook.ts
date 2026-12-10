@@ -30,29 +30,38 @@ export interface HookOutcome {
 /**
  * The lifecycle hook every agent calls: an edit is checked against the change it
  * made, and a stop is checked against the whole proof. The exit code is the
- * contract (2 blocks), the lines are for the agent and stay at most four, and a
- * broken pippy never takes the agent down with it, because a hook that throws
- * would stop work the factory exists to guide.
+ * contract (2 blocks, and only a stopping finding, refused evidence, a
+ * tampered lock or a failed proof blocks by default), the lines are for the
+ * agent and stay at most four, and a broken pippy never takes the agent down
+ * with it, because a hook that throws would stop work the factory exists to guide.
  */
-export function runHook(root: string, key: string | undefined, event: string | undefined, stdin: string): HookOutcome {
+export function runHook(
+  root: string,
+  key: string | undefined,
+  event: string | undefined,
+  stdin: string,
+  options: { readonly strict?: boolean } = {},
+): HookOutcome {
   try {
-    return gate(root, key, event, stdin);
+    return gate(root, key, event, stdin, options.strict === true);
   } catch (error) {
     return { code: 0, lines: [], notice: `pippy hook could not run: ${error instanceof Error ? error.message : String(error)}` };
   }
 }
 
-function gate(root: string, key: string | undefined, event: string | undefined, stdin: string): HookOutcome {
+function gate(root: string, key: string | undefined, event: string | undefined, stdin: string, strict: boolean): HookOutcome {
   const kind = hookKind(key, event, stdin);
-  if (kind === 'context') return contextGate(root);
+  if (kind === 'context') return contextGate(root, strict);
 
   const paths = pippyPaths(root);
   const spec = parseSpec(readJson(paths.spec));
   if (spec === undefined) return { code: 0, lines: [], notice: 'run pippy init to brief this project' };
 
-  if (kind === 'stop') return stopGate(root, paths);
+  if (kind === 'stop') return stopGate(root, paths, strict);
   const request: ScanRequest =
-    kind === 'commit' ? { diff: false, staged: true, base: undefined } : { diff: true, staged: false, base: undefined };
+    kind === 'commit'
+      ? { diff: false, staged: true, base: undefined, strict }
+      : { diff: true, staged: false, base: undefined, strict };
   return scanGate(root, paths, spec, request);
 }
 
@@ -62,8 +71,8 @@ function gate(root: string, key: string | undefined, event: string | undefined, 
  * turn. An unbriefed project gets no text and no error, because a hook must
  * never be why a session cannot open.
  */
-function contextGate(root: string): HookOutcome {
-  const card = glance(root, { diff: false, staged: false, base: undefined });
+function contextGate(root: string, strict: boolean): HookOutcome {
+  const card = glance(root, { diff: false, staged: false, base: undefined, strict });
   if (card.lines.length === 0) return { code: 0, lines: [], notice: undefined };
   return { code: 0, lines: [], notice: undefined, context: card.lines.join('\n') };
 }
@@ -94,25 +103,27 @@ function scanGate(root: string, paths: PippyPaths, spec: FactorySpec, request: S
   if ('error' in collected) return { code: 0, lines: [], notice: collected.error };
   const reasons = refusalReasons(collected.facts.evidence);
   if (reasons.length > 0) return { code: 2, lines: [`evidence refused · ${reasons.join(' · ')}`], notice: undefined };
-  return fromFindings(collected.facts.findings, root);
+  return fromFindings(collected.facts.findings, collected.facts.stops, root);
 }
 
-function stopGate(root: string, paths: PippyPaths): HookOutcome {
-  const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
-  const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
+function stopGate(root: string, paths: PippyPaths, strict: boolean): HookOutcome {
+  const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false, strict });
+  const collected = collectFindings(root, { diff: false, staged: false, base: undefined, strict });
   const findings = 'error' in collected ? [] : collected.facts.findings;
+  const stops = 'error' in collected ? [] : collected.facts.stops;
   const reasons = 'error' in collected ? [] : refusalReasons(collected.facts.evidence);
 
-  if (proof.code === 0 && reasons.length === 0 && countFindings(findings).blocking === 0) {
-    return { code: 0, lines: [], notice: undefined };
+  if (proof.code === 0 && reasons.length === 0 && countFindings(findings, stops).blocking === 0) {
+    // Advisory findings are still shown; they simply do not fail the hook.
+    return { code: 0, lines: agentDiagnostics(findings).map((line) => oneLine(line, root)), notice: undefined };
   }
 
   const repairs = [...reasons, ...proof.errors, ...agentDiagnostics(findings)];
   return { code: 2, lines: repairs.slice(0, 4).map((line) => oneLine(line, root)), notice: undefined };
 }
 
-function fromFindings(findings: readonly Finding[], root: string): HookOutcome {
-  const counts = countFindings(findings);
+function fromFindings(findings: readonly Finding[], stops: readonly string[], root: string): HookOutcome {
+  const counts = countFindings(findings, stops);
   if (counts.blocking === 0 && counts.warnings === 0) return { code: 0, lines: [], notice: undefined };
   return {
     code: counts.blocking > 0 ? 2 : 0,

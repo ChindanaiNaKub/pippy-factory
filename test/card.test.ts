@@ -71,10 +71,10 @@ describe('the 4-chunk glance card', () => {
     for (const chunk of card.chunks) assert.ok(chunk.text.length > 0 && chunk.text.length <= CARD_WIDTH);
   });
 
-  it('leads with the blocked verdict and the step the factory is on', () => {
+  it('leads with the needs-a-look verdict and the step the factory is on', () => {
     const card = glanceCard(cardOf(after('pass'), [BOUNDARY], 'unverified'));
-    assert.equal(card.verdict, 'blocked');
-    assert.match(card.chunks[0]?.text ?? '', /^pippy · blocked · ●─◉─○─○─○ · Build · 1 blocking · 0 warnings · 12 files$/);
+    assert.equal(card.verdict, 'needs a look');
+    assert.match(card.chunks[0]?.text ?? '', /^pippy · needs a look · ●─◉─○─○─○ · Build · 0 stopping · 1 advisory · 12 files$/);
   });
 
   it('asks the intent question in plain English and shows a recorded yes', () => {
@@ -107,10 +107,10 @@ describe('the 4-chunk glance card', () => {
     assert.equal(rankHotspots(many).length, 3);
   });
 
-  it('stays blocked after Ship when the change adds a blocking finding', () => {
-    const card = glanceCard(cardOf(after('pass', 'pass', 'pass', 'pass', 'pass'), [BOUNDARY], 'yes'));
+  it('stays blocked after Ship when the change adds a stopping finding', () => {
+    const card = glanceCard(cardOf(after('pass', 'pass', 'pass', 'pass', 'pass'), [SECRET], 'yes'));
     assert.equal(card.verdict, 'blocked');
-    assert.match(card.chunks[0]?.text ?? '', /^pippy · blocked · ●─●─●─●─● · all five passed · 1 blocking/);
+    assert.match(card.chunks[0]?.text ?? '', /^pippy · blocked · ●─●─●─●─● · all five passed · 1 stopping/);
   });
 
   it('names a clean next step, then the intent check, then ship', () => {
@@ -164,7 +164,7 @@ describe('ranked hotspots', () => {
 describe('the watch strip and the agent formatter', () => {
   it('repaints one line with the step, the counts and the time', () => {
     const strip = watchStrip({ state: after('pass'), counts: countFindings([BOUNDARY]), files: 12, at: '14:03:22' });
-    assert.equal(strip, 'pippy watch · ◉ Build · 1 blocking · 0 warnings · 12 files · 14:03:22');
+    assert.equal(strip, 'pippy watch · ◉ Build · 0 stopping · 1 advisory · 12 files · 14:03:22');
     assert.ok(strip.length <= WATCH_WIDTH);
   });
 
@@ -182,7 +182,7 @@ describe('the watch strip and the agent formatter', () => {
 
   it('says shipped once every step passed', () => {
     const strip = watchStrip({ state: after('pass', 'pass', 'pass', 'pass', 'pass'), counts: countFindings([]), files: 3, at: '09:00:00' });
-    assert.match(strip, /^pippy watch · ✓ shipped · 0 blocking · 0 warnings · 3 files · 09:00:00$/);
+    assert.match(strip, /^pippy watch · ✓ shipped · 0 stopping · 0 advisory · 3 files · 09:00:00$/);
   });
 
   it('gives an agent at most four repair lines and nothing when clean', () => {

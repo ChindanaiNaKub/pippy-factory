@@ -187,16 +187,16 @@ describe('pippy mcp end to end', () => {
     assert.equal(structured?.['proof'], 'prove pass');
   });
 
-  it('names the repair and the blocked proof when the change is bad', () => {
-    const root = briefed('check-blocked');
+  it('names the repair and the passing proof when the change only advises', () => {
+    const root = briefed('check-advised');
     writeFileSync(join(root, 'src', 'core', 'leak.ts'), ['import { save } from "../shell/save.js";', 'export const leak = save;'].join('\n'));
     const checked = replyAt(session(root, [call(1, 'pippy_check')]).replies, 0);
     const lines = textOf(checked).split('\n');
     assert.equal(lines.length, 5);
-    assert.match(lines[0] ?? '', /^pippy · blocked · /);
+    assert.match(lines[0] ?? '', /^pippy · needs a look · /);
     assert.match(lines[3] ?? '', /^Next src\/core\/leak\.ts:1 boundary\/import/);
-    assert.equal(lines[4], 'Check scan 1 blocking · 1 warnings · prove blocked');
-    assert.equal(checked.result.structuredContent?.['verdict'], 'blocked');
+    assert.equal(lines[4], 'Check scan 0 stopping · 1 advisory · prove pass');
+    assert.equal(checked.result.structuredContent?.['verdict'], 'needs a look');
   });
 
   it('serves the card as a resource and refuses a project it cannot read', () => {

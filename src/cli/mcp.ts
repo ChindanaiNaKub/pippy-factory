@@ -94,7 +94,7 @@ function handlersFor(root: string): McpHandlers {
         case 'factory_advance':
           return advanceTool(root, args);
         case 'pippy_check':
-          return checkTool(root);
+          return checkTool(root, args);
         default:
           return { text: `unknown tool: ${name}`, failed: true };
       }
@@ -154,10 +154,11 @@ function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToo
     diff: true,
     staged: args['staged'] === true,
     base: typeof args['base'] === 'string' && args['base'].length > 0 ? args['base'] : undefined,
+    strict: args['strict'] === true,
   });
   if ('error' in collected) return { text: collected.error, failed: true };
   const { findings, verdict, evidence } = collected.facts;
-  const counts = countFindings(findings);
+  const counts = countFindings(findings, collected.facts.stops);
   const reasons = refusalReasons(evidence);
   const structured: Record<string, unknown> = {
     verdict,
@@ -167,6 +168,7 @@ function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToo
     findings: findings.map((finding) => ({ ...finding, fix: ruleFix(finding.rule), ...ruleVoice(finding.rule) })),
     evidence,
     reasons,
+    stops: collected.facts.stops,
   };
   if (verdict === 'refuse') return { text: `refuse · ${reasons.join(' · ')}`, structured, failed: true };
   if (findings.length === 0) return { text: 'clean · no finding in this change', structured };
@@ -174,23 +176,24 @@ function scanTool(root: string, args: Readonly<Record<string, unknown>>): McpToo
 }
 
 /** The whole gate in one round trip: the card, its one next command, and why it is not done yet. */
-function checkTool(root: string): McpToolOutcome {
-  const card = glance(root, { diff: true, staged: false, base: undefined });
+function checkTool(root: string, args: Readonly<Record<string, unknown>> = {}): McpToolOutcome {
+  const strict = args['strict'] === true;
+  const card = glance(root, { diff: true, staged: false, base: undefined, strict });
   if (card.errors.length > 0) return { text: card.errors.join('\n'), failed: card.code === 1 };
-  const collected = collectFindings(root, { diff: true, staged: false, base: undefined });
+  const collected = collectFindings(root, { diff: true, staged: false, base: undefined, strict });
   if ('error' in collected) return { text: collected.error, failed: true };
 
-  const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false });
+  const proof = prove(root, { seed: DEFAULT_SEED, runs: DEFAULT_RUNS, steps: DEFAULT_STEPS, json: false, strict });
   if (proof.lines.length === 0 && proof.errors.length > 0) {
     return { text: proof.errors.join('\n'), failed: proof.code === 1 };
   }
 
-  const counts = countFindings(collected.facts.findings);
+  const counts = countFindings(collected.facts.findings, collected.facts.stops);
   const findings = collected.facts.findings;
   const reasons = refusalReasons(collected.facts.evidence);
   const scan = reasons.length > 0
     ? `scan refuse · ${reasons.join(' · ')}`
-    : findings.length === 0 ? 'scan clean' : `scan ${counts.blocking} blocking · ${counts.warnings} warnings`;
+    : findings.length === 0 ? 'scan clean' : `scan ${counts.blocking} stopping · ${counts.warnings} advisory`;
   const verdict = proof.code === 0 && reasons.length === 0 ? 'pass' : 'blocked';
   const check = `Check ${scan} · prove ${verdict}`;
   const payload = card.payload as { readonly verdict: string; readonly chunks: readonly { readonly id: string; readonly text: string }[] };
@@ -220,7 +223,7 @@ function proveTool(root: string, args: Readonly<Record<string, unknown>>): McpTo
 function advanceTool(root: string, args: Readonly<Record<string, unknown>>): McpToolOutcome {
   const action = args['action'];
   if (!isFactoryAction(action)) return { text: 'factory_advance needs an action: pass, fail, retry or restart', failed: true };
-  const outcome = advance(root, pippyPaths(root), action);
+  const outcome = advance(root, pippyPaths(root), action, { strict: args['strict'] === true });
   if (outcome.errors.length > 0) return { text: outcome.errors.join('\n'), failed: outcome.code === 1 };
   return { text: stateLines(outcome.state as NonNullable<typeof outcome.state>).join('\n') };
 }

@@ -92,8 +92,25 @@ export type {
 export { extractImports, isCodeFile, languageOf } from './imports.js';
 export type { Language } from './imports.js';
 
-export { PROOF_RULES, RULES, countFindings, dedupeFindings, finding, formatRuleExplanation, ruleExplanation, ruleFix, ruleSeverity, ruleVoice, sortFindings } from './findings.js';
-export type { Finding, FindingCounts, ProofRule, RuleDefinition, RuleExplanation, RuleHorizon, RuleTier, RuleVoice, Severity } from './findings.js';
+export {
+  DEFAULT_STOPPING_RULES,
+  PROOF_RULES,
+  RULES,
+  STRICT_STOPPING_RULES,
+  countFindings,
+  dedupeFindings,
+  effectiveStoppingRules,
+  finding,
+  formatRuleExplanation,
+  isStoppingRule,
+  parseStoppingRules,
+  ruleExplanation,
+  ruleFix,
+  ruleSeverity,
+  ruleVoice,
+  sortFindings,
+} from './findings.js';
+export type { Finding, FindingCounts, FindingVerdict, ProofRule, RuleDefinition, RuleExplanation, RuleHorizon, RuleTier, RuleVoice, Severity } from './findings.js';
 
 export { hotspotScore, rankHotspots } from './hotspots.js';
 export type { Hotspot } from './hotspots.js';

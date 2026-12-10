@@ -8,7 +8,7 @@ import { transition, type FactoryAction, type FactoryState } from './state.js';
 export interface AdvanceGates {
   /** The recorded trace reaches the saved state, or the project is fresh. */
   readonly traceClear: boolean;
-  /** The source scan is clean, so no blocking sensor stands in the change. */
+  /** No stopping finding stands in the scan; advisory findings never refuse the move. */
   readonly scanClear: boolean;
   readonly proofClear: boolean;
   readonly intentClear: boolean;
@@ -23,7 +23,7 @@ export function advanceNeedsProof(state: FactoryState, action: FactoryAction): b
   return action === 'pass' && (state.step === 'prove' || state.step === 'ship');
 }
 
-/** Every pass claims the change is guarded, so every pass needs a clean scan. */
+/** Every pass claims the change is guarded, so every pass needs a scan with no stopping finding. */
 export function advanceNeedsScan(action: FactoryAction): boolean {
   return action === 'pass';
 }
@@ -48,7 +48,7 @@ export function decideAdvance(state: FactoryState, action: FactoryAction, gates:
     };
   }
   if (advanceNeedsScan(action) && !gates.scanClear) {
-    return { ok: false, gate: 'scan', reason: 'scan did not pass' };
+    return { ok: false, gate: 'scan', reason: 'a finding the stopping policy names stands in the scan' };
   }
   if (advanceNeedsProof(state, action) && !gates.proofClear) {
     return { ok: false, gate: 'proof', reason: 'prove did not pass, so the step stays put' };

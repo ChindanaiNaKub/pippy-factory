@@ -36,7 +36,7 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
   if ('error' in collected) return failure(collected.error, 1);
 
   const { facts } = collected;
-  const counts = countFindings(facts.findings);
+  const counts = countFindings(facts.findings, facts.stops);
   const prompt = intentPrompt(read.spec.layers.kind);
   const intent = verifyIntent(parseIntent(readJson(paths.intent)), read.digest, prompt, treeDigest(root));
   const digest = shortDigest(read.digest);
@@ -60,6 +60,7 @@ export function glance(root: string, request: ScanRequest): GlanceOutcome {
       verdict: card.verdict,
       blocking: counts.blocking,
       warnings: counts.warnings,
+      stops: facts.stops,
       files: facts.files,
       spec: digest,
       intent: {

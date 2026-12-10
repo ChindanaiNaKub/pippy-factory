@@ -1,6 +1,6 @@
 import { decideAdvance, type AdvanceGates } from './advance.js';
 import { shortDigest } from './canonical.js';
-import { countFindings, type Finding } from './findings.js';
+import { countFindings, DEFAULT_STOPPING_RULES, type Finding } from './findings.js';
 import type { IntentVerification } from './intent.js';
 import { STATE_INVARIANTS, FACTORY_ACTIONS, type FactoryAction, type FactoryState, type StepStatus } from './state.js';
 import { FACTORY_STEPS, stepDefinition, type FactoryStep } from './steps.js';
@@ -27,7 +27,7 @@ export interface StudioStepView {
 
 /** Everything the page draws, derived from facts the other surfaces already read. */
 export interface StudioView {
-  readonly verdict: 'clean' | 'blocked';
+  readonly verdict: 'clean' | 'needs a look' | 'blocked';
   readonly complete: boolean;
   readonly step: StudioStepView;
   readonly revision: number;
@@ -58,6 +58,8 @@ export interface StudioInputs {
   readonly trace: readonly TraceMove[];
   /** The full spec digest; the view keeps only its short form for display. */
   readonly digest: string;
+  /** The stopping policy in force; findings outside it advise instead of blocking. */
+  readonly stops?: readonly string[];
 }
 
 const STATUS_MARKERS: Readonly<Record<StepStatus, string>> = {
@@ -74,7 +76,7 @@ const STATUS_MARKERS: Readonly<Record<StepStatus, string>> = {
  * randomness: the shell reads the world and hands the result in.
  */
 export function studioView(input: StudioInputs): StudioView {
-  const counts = countFindings(input.findings);
+  const counts = countFindings(input.findings, input.stops ?? DEFAULT_STOPPING_RULES);
   const machine = FACTORY_STEPS.map((id, index) => ({
     id,
     title: stepDefinition(id).title,
@@ -187,7 +189,7 @@ function changePanel(view: StudioView): string {
         `<li><span class="badge ${entry.severity}">${entry.severity}</span><div><div class="fl"><code>${escapeHtml(entry.path)}:${entry.line}</code><strong>${escapeHtml(entry.rule)}</strong></div><div class="muted fm">${escapeHtml(entry.message)}</div></div></li>`,
     )
     .join('');
-  const head = `<p>${view.change.blocking} blocking · ${view.change.warnings} warnings · ${view.files} files</p>`;
+  const head = `<p>${view.change.blocking} stopping · ${view.change.warnings} advisory · ${view.files} files</p>`;
   const rest = view.change.findings.length > shown.length ? `<p class="muted">+${view.change.findings.length - shown.length} more · pippy scan --json</p>` : '';
   return panel('Change', `${head}<ul class="findings">${rows}</ul>${rest}`, 'change');
 }

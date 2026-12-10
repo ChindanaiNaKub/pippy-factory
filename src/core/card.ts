@@ -16,7 +16,7 @@ export const CARD_WIDTH = 160;
 /** The watch strip is repainted in place, so it stays shorter than a card line. */
 export const WATCH_WIDTH = 120;
 
-export type CardVerdict = 'blocked' | 'clean' | 'done' | 'refuse';
+export type CardVerdict = 'needs a look' | 'blocked' | 'clean' | 'done' | 'refuse';
 
 export interface CardInput {
   readonly state: FactoryState;
@@ -56,9 +56,11 @@ export function cardVerdict(state: FactoryState, counts: FindingCounts, evidence
   // An unread or capped tree can never be called clean: the card and the scan
   // must give the same answer for the same evidence.
   if (evidence !== undefined && refusalReasons(evidence).length > 0) return 'refuse';
-  // A blocking finding still blocks a project whose five steps already passed,
-  // because the agent can edit after Ship and the card has to say so.
+  // A stopping finding still stops a project whose five steps already passed,
+  // because the agent can edit after Ship and the card has to say so. Advisory
+  // findings ask for a look; they never mark the card blocked.
   if (counts.blocking > 0 || state.statuses[state.step] === 'blocked') return 'blocked';
+  if (counts.verdict === 'needs a look') return 'needs a look';
   return isComplete(state) ? 'done' : 'clean';
 }
 
@@ -82,7 +84,7 @@ export function watchStrip(input: WatchInput): string {
   const step = reasons.length > 0 ? 'refuse' : complete ? 'shipped' : stepDefinition(input.state.step).title;
   const counts = reasons.length > 0
     ? reasons.join(' · ')
-    : `${input.counts.blocking} blocking · ${input.counts.warnings} ${input.counts.warnings === 1 ? 'warning' : 'warnings'}`;
+    : `${input.counts.blocking} stopping · ${input.counts.warnings} advisory`;
   return fit(`pippy watch · ${mark} ${step} · ${counts} · ${input.files} files · ${input.at}`, WATCH_WIDTH);
 }
 
@@ -102,9 +104,8 @@ export function agentDiagnostics(findings: readonly Finding[], limit = 4): strin
 function statusChunk(input: CardInput, verdict: CardVerdict): string {
   const bar = FACTORY_STEPS.map((step) => stepMark(input.state.statuses[step])).join('─');
   const where = isComplete(input.state) ? 'all five passed' : stepDefinition(input.state.step).title;
-  const warnings = `${input.counts.warnings} ${input.counts.warnings === 1 ? 'warning' : 'warnings'}`;
   return fit(
-    `pippy · ${verdict} · ${bar} · ${where} · ${input.counts.blocking} blocking · ${warnings} · ${input.files} files`,
+    `pippy · ${verdict} · ${bar} · ${where} · ${input.counts.blocking} stopping · ${input.counts.warnings} advisory · ${input.files} files`,
     CARD_WIDTH,
   );
 }

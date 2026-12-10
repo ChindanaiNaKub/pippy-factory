@@ -100,7 +100,8 @@ describe('formal: the glance card is always four chunks', () => {
           assert.ok(chunk.text.length <= LINE_WIDTH, `a chunk is ${chunk.text.length} characters: ${chunk.text}`);
         }
         const blocked = input.counts.blocking > 0 || input.state.statuses[input.state.step] === 'blocked';
-        assert.equal(card.verdict, blocked ? 'blocked' : isComplete(input.state) ? 'done' : 'clean');
+        const expected = blocked ? 'blocked' : input.counts.verdict === 'needs a look' ? 'needs a look' : isComplete(input.state) ? 'done' : 'clean';
+        assert.equal(card.verdict, expected);
       }),
       { seed: SEED, numRuns: 200 },
     );

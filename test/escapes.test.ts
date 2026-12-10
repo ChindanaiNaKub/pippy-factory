@@ -7,7 +7,7 @@ import { scanOf, rulesOf } from './helpers/sensors.js';
  * error is a claim the compiler was never allowed to check.
  */
 describe('compiler escape sensor', () => {
-  it('blocks a cast to any and a suppressed TypeScript error', () => {
+  it('flags a cast to any and a suppressed TypeScript error as needing a look', () => {
     const report = scanOf({
       'src/shell/read.ts': [
         'export function count(value: unknown): number {',
@@ -18,7 +18,7 @@ describe('compiler escape sensor', () => {
       ].join('\n'),
     });
     assert.deepEqual(rulesOf(report.findings), ['escape/as-any@src/shell/read.ts:2', 'escape/ts-ignore@src/shell/read.ts:4']);
-    assert.equal(report.counts.verdict, 'blocked');
+    assert.equal(report.counts.verdict, 'needs a look');
   });
 
   it('blocks a python type ignore comment', () => {

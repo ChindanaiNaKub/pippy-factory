@@ -54,7 +54,7 @@ describe('composable gates', () => {
     assert.equal(report.ok, true);
     assert.deepEqual(report.red.map((entry) => entry.rule), ['purity/clock', 'purity/random']);
     assert.equal(report.green.ok, true);
-    assert.equal(gate.run('Date.now()').verdict, 'fail');
+    assert.equal(gate.run('Date.now()').verdict, 'needs a look');
     assert.equal(gate.run('plain(source)').verdict, 'pass');
   });
 
@@ -82,7 +82,8 @@ describe('composable gates', () => {
     assert.deepEqual(refusalReasons(enough), []);
     assert.equal(gateVerdict({ findings: [], evidence: empty }), 'refuse');
     assert.equal(gateVerdict({ findings: [finding('boundary/import', 'a.ts', 1, 'leak')], evidence: skipped }), 'refuse');
-    assert.equal(gateVerdict({ findings: [finding('boundary/import', 'a.ts', 1, 'leak')], evidence: enough }), 'fail');
+    assert.equal(gateVerdict({ findings: [finding('boundary/import', 'a.ts', 1, 'leak')], evidence: enough }), 'needs a look');
+    assert.equal(gateVerdict({ findings: [finding('integrity/secret', 'a.ts', 1, 'leak')], evidence: enough }), 'fail');
     assert.equal(scanVerdict([finding('cognition/nesting', 'a.ts', 1, 'deep')], enough), 'clean');
   });
 

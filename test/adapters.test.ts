@@ -95,9 +95,9 @@ describe('pippy adapters', () => {
       'intent --yes',
       'factory_advance',
       'pippy_check',
-      'Exit `0` means pass',
-      'Silence from a hook means the edit passed',
-      'Stop when the scan is silent',
+      'Exit `0` means ready (advice included)',
+      'A hook prints advice lines at exit `0`',
+      'Stop when no stopping finding stands',
     ]) {
       assert.ok(body.join('\n').includes(words), `the contract is missing "${words}"`);
     }

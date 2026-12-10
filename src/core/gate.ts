@@ -1,9 +1,9 @@
-import type { Finding, RuleDefinition } from './findings.js';
+import { DEFAULT_STOPPING_RULES, type Finding, type RuleDefinition } from './findings.js';
 
 /** A gate answers one question about one body of evidence. */
-export type GateVerdict = 'pass' | 'fail' | 'refuse';
-/** The scan's names for the same three answers, kept for the existing CLI and card. */
-export type ScanVerdict = 'clean' | 'blocked' | 'refuse';
+export type GateVerdict = 'pass' | 'needs a look' | 'fail' | 'refuse';
+/** The scan's names for the same answers, kept for the existing CLI and card. */
+export type ScanVerdict = 'clean' | 'needs a look' | 'blocked' | 'refuse';
 
 export interface GateEvidence {
   /** Units of evidence the check actually read: source files for a scan, diff files for tamper. */
@@ -72,14 +72,29 @@ export function refusalReasons(evidence: GateEvidence): readonly string[] {
   return reasons;
 }
 
-export function gateVerdict(result: GateResult): GateVerdict {
+export function gateVerdict(
+  result: GateResult,
+  stops: readonly string[] = DEFAULT_STOPPING_RULES,
+): GateVerdict {
   if (refusalReasons(result.evidence).length > 0) return 'refuse';
-  return result.findings.some((entry) => entry.severity === 'block') ? 'fail' : 'pass';
+  if (result.findings.some((entry) => stops.includes(entry.rule))) return 'fail';
+  if (result.findings.length === 0) return 'pass';
+  return result.findings.some((entry) => entry.severity === 'block') ? 'needs a look' : 'pass';
 }
 
-export function scanVerdict(findings: readonly Finding[], evidence: GateEvidence): ScanVerdict {
-  const verdict = gateVerdict({ findings, evidence });
-  return verdict === 'refuse' ? 'refuse' : verdict === 'fail' ? 'blocked' : 'clean';
+export function scanVerdict(
+  findings: readonly Finding[],
+  evidence: GateEvidence,
+  stops: readonly string[] = DEFAULT_STOPPING_RULES,
+): ScanVerdict {
+  const verdict = gateVerdict({ findings, evidence }, stops);
+  return verdict === 'refuse'
+    ? 'refuse'
+    : verdict === 'fail'
+      ? 'blocked'
+      : verdict === 'needs a look'
+        ? 'needs a look'
+        : 'clean';
 }
 
 /** Rules, check and proofs travel together: an adapter supplies all three and gets the same verdict and proof. */

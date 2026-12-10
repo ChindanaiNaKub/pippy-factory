@@ -27,13 +27,13 @@ describe('pippy glance, watch and intent end to end', () => {
 
     const lines = result.stdout.trimEnd().split('\n');
     assert.equal(lines.length, 4);
-    assert.match(lines[0] ?? '', /^pippy · clean · ◉─○─○─○─○ · Brief · 0 blocking · 0 warnings · 3 files$/);
+    assert.match(lines[0] ?? '', /^pippy · clean · ◉─○─○─○─○ · Brief · 0 stopping · 0 advisory · 3 files$/);
     assert.match(lines[1] ?? '', /^Intent \? .*Is that still true of this change\? · pippy intent --yes$/);
     assert.match(lines[2] ?? '', /^Hotspots none/);
     assert.match(lines[3] ?? '', /^Next pippy step pass at Brief · 6 invariants · 4 transitions · spec [0-9a-f]{12}$/);
   });
 
-  it('names the boundary leak first and exits blocked', () => {
+  it('names the boundary leak first, needs a look, and exits ready', () => {
     const root = briefed('leak');
     writeFileSync(
       join(root, 'src', 'core', 'bad.ts'),
@@ -41,10 +41,10 @@ describe('pippy glance, watch and intent end to end', () => {
     );
 
     const result = run(root, 'glance');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     const lines = result.stdout.trimEnd().split('\n');
     assert.equal(lines.length, 4);
-    assert.match(lines[0] ?? '', /^pippy · blocked · ◉─○─○─○─○ · Brief · 1 blocking · 0 warnings · \d+ files$/);
+    assert.match(lines[0] ?? '', /^pippy · needs a look · ◉─○─○─○─○ · Brief · 0 stopping · 1 advisory · \d+ files$/);
     assert.match(lines[2] ?? '', /^Hotspots 1 src\/core\/bad\.ts:1 boundary\/import/);
     assert.match(lines[3] ?? '', /^Next src\/core\/bad\.ts:1 boundary\/import · /);
   });
@@ -61,7 +61,7 @@ describe('pippy glance, watch and intent end to end', () => {
       ['export function fetchNow() {', '  return Date.now();', '}'].join('\n'),
     );
     const result = run(root, 'scan', '--agent');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     // PIF-39 part 1: the repair line now carries why, later, horizon and the
     // ask, still as one of at most four lines. Full coverage is rule-voice.test.ts.
     assert.equal(
@@ -74,12 +74,12 @@ describe('pippy glance, watch and intent end to end', () => {
     const root = briefed('watch');
     const result = run(root, 'watch', '--once');
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /^pippy watch · ◉ Brief · 0 blocking · 0 warnings · 3 files · \d{2}:\d{2}:\d{2}\n$/);
+    assert.match(result.stdout, /^pippy watch · ◉ Brief · 0 stopping · 0 advisory · 3 files · \d{2}:\d{2}:\d{2}\n$/);
 
     writeFileSync(join(root, 'src', 'core', 'bad.ts'), 'export const at = Date.now();\n');
-    const blocked = run(root, 'watch', '--once');
-    assert.equal(blocked.status, 2, blocked.stderr);
-    assert.match(blocked.stdout, /1 blocking/);
+    const advised = run(root, 'watch', '--once');
+    assert.equal(advised.status, 0, advised.stderr);
+    assert.match(advised.stdout, /0 stopping · 1 advisory/);
   });
 
   it('refuses an interval it cannot mean', () => {

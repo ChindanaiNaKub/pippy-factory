@@ -107,7 +107,7 @@ function loadStudioData(root: string): StudioData | { readonly error: string } {
   const moves = parseTrace(readText(paths.trace) ?? '') ?? [];
   const gates: AdvanceGates = {
     traceClear: checkRecordedTrace(root, read.spec).length === 0,
-    scanClear: collected.facts.verdict === 'clean',
+    scanClear: collected.facts.verdict !== 'blocked' && collected.facts.verdict !== 'refuse',
     proofClear: proof.code === 0,
     intentClear: intent.confirmed,
   };
@@ -120,6 +120,7 @@ function loadStudioData(root: string): StudioData | { readonly error: string } {
     proof: proofViewOf(proof.payload, read.digest),
     trace: moves,
     digest: read.digest,
+    stops: collected.facts.stops,
   });
 
   return {

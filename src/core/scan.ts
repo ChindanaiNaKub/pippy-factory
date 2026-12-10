@@ -3,7 +3,7 @@ import { checkCognitive } from './cognitive.js';
 import { checkDebt } from './debt.js';
 import type { DiffScope } from './diff.js';
 import { checkEscapes } from './escapes.js';
-import { countFindings, dedupeFindings, sortFindings, type Finding, type FindingCounts } from './findings.js';
+import { countFindings, DEFAULT_STOPPING_RULES, dedupeFindings, sortFindings, type Finding, type FindingCounts } from './findings.js';
 import { extractImports, isCodeFile, languageOf } from './imports.js';
 import { detectLayers, type LayerModel, type SourceFile } from './layers.js';
 import { lexSource } from './lexer.js';
@@ -49,6 +49,7 @@ export function scanSources(
   model: LayerModel,
   aliases: readonly PathAlias[] = [],
   changed?: DiffScope,
+  stops: readonly string[] = DEFAULT_STOPPING_RULES,
 ): ScanReport {
   const lexed = sources.map((source) => lexSource(source.path, source.content));
   const findings = dedupeFindings(
@@ -61,5 +62,5 @@ export function scanSources(
       ...checkDebt(lexed, aliases, changed),
     ]),
   );
-  return { findings, counts: countFindings(findings), files: sources.length, layers: model };
+  return { findings, counts: countFindings(findings, stops), files: sources.length, layers: model };
 }

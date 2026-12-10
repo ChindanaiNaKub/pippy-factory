@@ -7,13 +7,14 @@ import { scanOf, rulesOf } from './helpers/sensors.js';
  * imports an outer one - for both the Core/Shell split and Clean Architecture.
  */
 describe('dependency rule sensor', () => {
-  it('blocks a Core file that imports the Shell', () => {
+  it('flags a Core file that imports the Shell as needing a look', () => {
     const report = scanOf({
       'src/core/order.ts': ["import { saveOrder } from '../shell/store.js';", 'export function place(id: string) {', "  return saveOrder(`${id}-pending`);", '}'].join('\n'),
       'src/shell/store.ts': ['export function saveOrder(id: string) {', '  return id;', '}'].join('\n'),
     });
     assert.deepEqual(rulesOf(report.findings), ['boundary/import@src/core/order.ts:1']);
-    assert.equal(report.counts.verdict, 'blocked');
+    assert.equal(report.counts.verdict, 'needs a look');
+    assert.equal(report.counts.blocking, 0);
     assert.match(report.findings[0]?.message ?? '', /Core imports Shell \(\.\.\/shell\/store\.js\)/);
   });
 

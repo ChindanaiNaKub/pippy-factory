@@ -17,7 +17,8 @@ const ASSERTION = /\bassert|expect\s*\(|\.toBe\b|\bshould\b|\bt\.(?:equal|deepEq
 /**
  * Slop that makes a change look finished when it is not: an import of a file
  * that is not there, an error nobody sees, a stub in a runtime path, a secret in
- * source, a test that asserts nothing. Every one of these blocks.
+ * source, a test that asserts nothing. Each one is advice by default; the
+ * stopping policy decides which of them refuse a change.
  */
 export function checkSlop(sources: readonly LexedSource[], aliases: readonly PathAlias[] = []): Finding[] {
   const known = new Set(sources.map((source) => source.path));

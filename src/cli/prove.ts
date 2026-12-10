@@ -46,6 +46,8 @@ export interface ProveOptions {
   readonly native?: boolean;
   /** Break core lines in a copy and require the locked test command to fail. */
   readonly mutants?: boolean;
+  /** Restore the pre-advice answer: every historically blocking scan rule blocks the proof. */
+  readonly strict?: boolean;
 }
 
 export interface ProofOutcome {
@@ -79,8 +81,9 @@ interface Proof {
   readonly trace: readonly TraceViolation[];
   readonly tamper: readonly Finding[];
   readonly proofs: readonly GateProofReport[];
-  /** Blocking sensor findings on the whole project; prove must not pass over them. */
+  /** Findings the stopping policy names; prove must not pass over them. Advisory findings do not block. */
   readonly scan: readonly Finding[];
+  readonly stops: readonly string[];
   readonly scanRefused: readonly string[];
   readonly native: NativeOutcome;
   readonly mutants: readonly MutantOutcome[];
@@ -111,15 +114,16 @@ export function prove(root: string, options: ProveOptions): ProofOutcome {
   // The planted rules are independent of this project: a user can run them here
   // and see a blind sensor fail even when its own repository has no violation.
   const proofs = pippyProofs();
-  const collected = collectFindings(root, { diff: false, staged: false, base: undefined });
-  const scan = 'error' in collected ? [] : collected.facts.findings.filter((finding) => finding.severity === 'block');
+  const collected = collectFindings(root, { diff: false, staged: false, base: undefined, strict: options.strict === true });
+  const stops = 'error' in collected ? [] : collected.facts.stops;
+  const scan = 'error' in collected ? [] : collected.facts.findings.filter((finding) => stops.includes(finding.rule));
   const scanRefused =
     'error' in collected
       ? [collected.error]
       : [...refusalReasons(collected.facts.evidence)];
   const native = options.native === false ? { results: [], blockers: [] } : runNativeCommands(root, spec, digest);
   const mutants = mutantGate(root, spec, options);
-  const proof: Proof = { spec, digest, report, trace, tamper, proofs, scan, scanRefused, native, mutants: mutants.outcomes, mutantBlockers: mutants.blockers };
+  const proof: Proof = { spec, digest, report, trace, tamper, proofs, scan, stops, scanRefused, native, mutants: mutants.outcomes, mutantBlockers: mutants.blockers };
   const errors = blockersOf(proof);
 
   if (options.json) {
@@ -339,6 +343,7 @@ function payloadOf(proof: Proof, options: ProveOptions): unknown {
     trace: proof.trace,
     tamper: proof.tamper,
     scan: { blocking: proof.scan.length, findings: proof.scan },
+    stops: proof.stops,
     native: { commands: proof.native.results.map((result) => result.id), results: proof.native.results },
     mutants: proof.mutants,
   };

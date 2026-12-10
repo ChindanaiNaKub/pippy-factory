@@ -33,7 +33,7 @@ describe('formal: empty, skipped or capped evidence is refused', () => {
     for (const evidence of EVIDENCE) {
       const refuses = evidence.count === 0 || evidence.skipped.length > 0 || evidence.capped;
       for (const findings of FINDINGS) {
-        const expected = refuses ? 'refuse' : findings.length === 0 || findings[0]?.severity === 'warn' ? 'clean' : 'blocked';
+        const expected = refuses ? 'refuse' : findings.length === 0 || findings[0]?.severity === 'warn' ? 'clean' : findings[0]?.rule === 'integrity/secret' ? 'blocked' : 'needs a look';
         assert.equal(
           scanVerdict(findings, evidence),
           expected,

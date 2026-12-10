@@ -13,7 +13,7 @@
   "setup": [],
   "expected": {
     "command": "scan",
-    "code": 2,
+    "code": 0,
     "contains": "boundary/import"
   }
 }

@@ -10,11 +10,11 @@ const CLI = fileURLToPath(new URL('../src/cli/main.js', import.meta.url));
 const roots: string[] = [];
 
 /**
- * Intent, from the approved plan ("PostToolUse boundary/slop check + Stop
- * simulation/invariant gate with terse exit-2 stderr") and the captain's words
- * ("it should acts like a sensor ... i should understand under 2 seconds"):
- * every edit is checked, a blocked change comes back as at most four repair
- * lines, and a broken hook never stops the agent from working.
+ * Intent, from the approved plan as revised by PIF-39 ("suggested but not
+ * forced") and the captain's words ("it should acts like a sensor ... i should
+ * understand under 2 seconds"): every edit is checked, advice comes back as at
+ * most four repair lines at the default exit 0, only a stopping rule or a
+ * failed proof exits 2, and a broken hook never stops the agent from working.
  */
 describe('pippy hook end to end', () => {
   after(() => {
@@ -28,12 +28,12 @@ describe('pippy hook end to end', () => {
     assert.equal(result.stderr.trim(), '');
   });
 
-  it('blocks the edit with terse repair lines when a boundary leaks', () => {
+  it('advises the edit with terse repair lines at exit 0 when a boundary leaks', () => {
     const root = briefed('leak');
     writeFileSync(join(root, 'src', 'core', 'leak.ts'), ['import { save } from "../shell/save.js";', 'export const leak = save;'].join('\n'));
 
     const result = hook(root, 'PostToolUse', 'claude');
-    assert.equal(result.status, 2);
+    assert.equal(result.status, 0, result.stderr);
     const lines = result.stderr.trimEnd().split('\n');
     assert.ok(lines.length <= 4, `at most four lines, saw ${lines.length}`);
     assert.match(lines[0] ?? '', /^src\/core\/leak\.ts:1 boundary\/import · /);
@@ -92,7 +92,7 @@ describe('pippy hook end to end', () => {
     const add = spawnSync('git', ['add', 'src/core/hidden.ts'], { cwd: root, encoding: 'utf8' });
     assert.equal(add.status, 0, add.stderr);
     const staged = run(root, 'hook', 'git', 'pre-commit');
-    assert.equal(staged.status, 2);
+    assert.equal(staged.status, 0, staged.stderr);
     assert.match(staged.stderr, /boundary\/import/);
   });
 
@@ -113,14 +113,14 @@ describe('pippy hook end to end', () => {
     assert.match(result.stderr, /no \.pippy\/trace\.jsonl|recorded trace/);
   });
 
-  it('blocks a git commit that stages a leak', () => {
+  it('advises a git commit that stages a leak instead of blocking it', () => {
     const root = briefed('commit');
     writeFileSync(join(root, 'src', 'core', 'leak.ts'), 'import { save } from "../shell/save.js";\nexport const leak = save;\n');
     const add = spawnSync('git', ['add', 'src/core/leak.ts'], { cwd: root, encoding: 'utf8' });
     assert.equal(add.status, 0, add.stderr);
 
     const result = run(root, 'hook', 'git', 'pre-commit');
-    assert.equal(result.status, 2);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stderr, /boundary\/import/);
   });
 });

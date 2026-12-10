@@ -1,4 +1,10 @@
-/** A blocking finding stops the factory; a warning is style and never stops it. */
+/**
+ * A finding advises by default; only a rule the effective stopping policy names
+ * stops the factory. The policy, not the table's severity, decides that, so a
+ * project can stop more rules by naming them and --strict can restore every
+ * rule that once blocked. Severity now only records which rules blocked before
+ * the advice-first default, which is what --strict restores.
+ */
 export type Severity = 'block' | 'warn';
 
 export type RuleTier = 'integrity' | 'structure' | 'cognitive' | 'proof';
@@ -49,12 +55,12 @@ export interface RuleVoice {
 }
 
 /**
- * Every rule the sensors can report, whether it blocks and the shortest repair
- * that clears it. The severity, the fix and the voice live here and nowhere else
- * so one place answers "does this stop an agent?", "what do I do next?" and
- * "why does this matter?". Boundary leaks, purity, compiler escapes and
- * integrity slop block; cognitive load and accumulated debt are style and
- * size, so they warn and the change still moves.
+ * Every rule the sensors can report and the shortest repair that clears it. The severity, the fix and the voice live here and nowhere else
+ * so one place answers "which rules blocked historically?", "what do I do next?" and
+ * "why does this matter?". Whether a finding stops a change is the stopping
+ * policy's answer (see effectiveStoppingRules), not this table's: by default
+ * only a secret in source stops, and --strict restores the severity answer.
+ * Cognitive load and accumulated debt were always warn-tier style and size.
  */
 export const RULES: readonly RuleDefinition[] = [
   {
@@ -521,15 +527,64 @@ export function finding(rule: string, path: string, line: number, message: strin
   return { rule, severity: ruleSeverity(rule), path, line, message };
 }
 
+export type FindingVerdict = 'clean' | 'needs a look' | 'blocked';
+
 export interface FindingCounts {
+  /** Findings whose rule the stopping policy names; these stop the move. */
   readonly blocking: number;
+  /** Every other finding: advice to consider, never a refusal by itself. */
   readonly warnings: number;
-  readonly verdict: 'clean' | 'blocked';
+  readonly verdict: FindingVerdict;
 }
 
-export function countFindings(findings: readonly Finding[]): FindingCounts {
-  const blocking = findings.filter((entry) => entry.severity === 'block').length;
-  return { blocking, warnings: findings.length - blocking, verdict: blocking === 0 ? 'clean' : 'blocked' };
+/** The one rule that stops a change when a project names no policy of its own. */
+export const DEFAULT_STOPPING_RULES: readonly string[] = ['integrity/secret'];
+
+/** Every rule that blocked before the advice-first default; what --strict restores. */
+export const STRICT_STOPPING_RULES: readonly string[] = RULES.filter((rule) => rule.severity === 'block').map((rule) => rule.id);
+
+/**
+ * The stopping list a `.pippy/review.json` value declares: `{ stops: [...] }`
+ * or a bare array of rule ids. Unknown ids are dropped rather than trusted,
+ * duplicates collapse, and anything else is undefined so the caller falls
+ * back to the default instead of stopping on a guess.
+ */
+export function parseStoppingRules(value: unknown): readonly string[] | undefined {
+  const list = Array.isArray(value)
+    ? value
+    : typeof value === 'object' && value !== null && Array.isArray((value as { stops?: unknown }).stops)
+      ? ((value as { stops: unknown[] }).stops)
+      : undefined;
+  if (list === undefined) return undefined;
+  const known = new Set(RULES.map((rule) => rule.id));
+  const stops: string[] = [];
+  for (const entry of list) {
+    if (typeof entry === 'string' && known.has(entry) && !stops.includes(entry)) stops.push(entry);
+  }
+  return stops;
+}
+
+/** The stopping set in force: --strict wins, then the project's list, then the secret-only default. */
+export function effectiveStoppingRules(reviewValue: unknown, strict = false): readonly string[] {
+  if (strict) return STRICT_STOPPING_RULES;
+  return parseStoppingRules(reviewValue) ?? DEFAULT_STOPPING_RULES;
+}
+
+/** Whether one finding's rule stops the factory under a stopping policy. */
+export function isStoppingRule(rule: string, stops: readonly string[] = DEFAULT_STOPPING_RULES): boolean {
+  return stops.includes(rule);
+}
+
+export function countFindings(
+  findings: readonly Finding[],
+  stops: readonly string[] = DEFAULT_STOPPING_RULES,
+): FindingCounts {
+  const blocking = findings.filter((entry) => stops.includes(entry.rule)).length;
+  // Advice from a rule that once blocked asks for a look; a warn-tier rule
+  // alone still reads clean, exactly as it did before the stance changed.
+  const advised = findings.some((entry) => entry.severity === 'block' && !stops.includes(entry.rule));
+  const verdict: FindingVerdict = blocking > 0 ? 'blocked' : advised ? 'needs a look' : 'clean';
+  return { blocking, warnings: findings.length - blocking, verdict };
 }
 
 export function sortFindings(findings: readonly Finding[]): Finding[] {

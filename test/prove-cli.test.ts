@@ -126,7 +126,7 @@ describe('pippy prove end to end', () => {
     assert.match(fine.stdout, /2 seeds · \d+ moves/);
   });
 
-  it('blocks prove while the scan blocks, so Ship cannot hide a violation', () => {
+  it('lets prove pass while the scan only advises, so advice cannot hide behind a refusal', () => {
     const root = repo({
       'package.json': JSON.stringify({ name: 'dirty', scripts: { test: 'node --test' } }),
       'src/core/order.ts': 'import { save } from "../shell/save.js";\nexport const total = save;\n',
@@ -136,15 +136,16 @@ describe('pippy prove end to end', () => {
     assert.equal(run(root, 'init').status, 0);
 
     const scanned = run(root, 'scan');
-    assert.equal(scanned.status, 2, scanned.stderr);
+    assert.equal(scanned.status, 0, scanned.stderr);
+    assert.match(scanned.stdout, /pippy scan · needs a look/);
     assert.match(scanned.stdout, /boundary\/import/);
 
     const proved = run(root, 'prove');
-    assert.equal(proved.status, 2, proved.stdout);
-    assert.match(proved.stdout, /boundary\/import/);
+    assert.equal(proved.status, 0, proved.stdout);
+    assert.match(proved.stdout, /pippy prove · pass/);
   });
 
-  it('keeps a step shut while the scan blocks', () => {
+  it('lets a step pass while the scan only advises', () => {
     const root = repo({
       'package.json': JSON.stringify({ name: 'dirty-step', scripts: { test: 'node --test' } }),
       'src/core/order.ts': 'import { save } from "../shell/save.js";\nexport const total = save;\n',
@@ -153,11 +154,10 @@ describe('pippy prove end to end', () => {
     });
     assert.equal(run(root, 'init').status, 0);
 
-    const blocked = run(root, 'step', 'pass');
-    assert.equal(blocked.status, 2, blocked.stderr);
-    assert.match(blocked.stderr, /scan did not pass, so the step stays at Brief/);
-    assert.match(blocked.stderr, /boundary\/import/);
-    assert.match(run(root, 'step', 'status').stdout, /Brief \(active\)/);
+    const passed = run(root, 'step', 'pass');
+    assert.equal(passed.status, 0, passed.stderr);
+    assert.match(passed.stdout, /Build \(active\)/);
+    assert.match(run(root, 'step', 'status').stdout, /Build \(active\)/);
   });
 
   it('refuses a hand-relocked spec that weakens the steps, at every surface', () => {
@@ -357,15 +357,16 @@ describe('pippy prove end to end', () => {
 });
 
 /**
- * Intent, from PIF-3 sensor catalog item 4: a change that deletes a test or
- * strips its assertions is blocked by the scan a hook runs on every edit.
+ * Intent, from PIF-3 sensor catalog item 4 as revised by PIF-39: a change that
+ * deletes a test or strips its assertions is named by the scan a hook runs on
+ * every edit, as advice by default (the proof gate still refuses tampering).
  */
-describe('pippy scan --diff blocks tampering with tests', () => {
+describe('pippy scan --diff flags tampering with tests', () => {
   after(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  it('blocks a deleted test file and names it', () => {
+  it('flags a deleted test file and names it', () => {
     const root = repo({
       'package.json': JSON.stringify({ name: 'tests', scripts: { test: 'node --test' } }),
       'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
@@ -374,11 +375,12 @@ describe('pippy scan --diff blocks tampering with tests', () => {
     rmSync(join(root, 'test', 'order.test.ts'));
 
     const result = run(root, 'scan', '--diff');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /pippy scan · needs a look/);
     assert.match(result.stdout, /test\/order\.test\.ts:1 test\/deleted/);
   });
 
-  it('blocks a test with an assertion removed', () => {
+  it('flags a test with an assertion removed', () => {
     const root = repo({
       'package.json': JSON.stringify({ name: 'tests', scripts: { test: 'node --test' } }),
       'src/core/order.ts': 'export const total = (items: number[]) => items.length;\n',
@@ -387,7 +389,7 @@ describe('pippy scan --diff blocks tampering with tests', () => {
     writeFileSync(join(root, 'test', 'order.test.ts'), ['import assert from "node:assert/strict";', '', 'assert.equal(1, 1);'].join('\n'));
 
     const result = run(root, 'scan', '--diff');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /test\/order\.test\.ts:3 test\/weakened/);
   });
 });

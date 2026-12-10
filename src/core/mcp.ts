@@ -78,7 +78,7 @@ const CHANGES_STATE: McpToolAnnotations = { readOnlyHint: false, destructiveHint
 const STATUS_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['blocked', 'clean', 'done', 'refuse'] },
+    verdict: { type: 'string', enum: ['needs a look', 'blocked', 'clean', 'done', 'refuse'] },
     blocking: { type: 'integer', minimum: 0 },
     warnings: { type: 'integer', minimum: 0 },
     files: { type: 'integer', minimum: 0 },
@@ -170,7 +170,7 @@ const CONTEXT_SCHEMA: Record<string, unknown> = {
 const SCAN_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['clean', 'blocked', 'refuse'] },
+    verdict: { type: 'string', enum: ['clean', 'needs a look', 'blocked', 'refuse'] },
     files: { type: 'integer', minimum: 0 },
     blocking: { type: 'integer', minimum: 0 },
     warnings: { type: 'integer', minimum: 0 },
@@ -202,7 +202,7 @@ const SCAN_SCHEMA: Record<string, unknown> = {
 const CHECK_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
-    verdict: { type: 'string', enum: ['blocked', 'clean', 'done', 'refuse'] },
+    verdict: { type: 'string', enum: ['needs a look', 'blocked', 'clean', 'done', 'refuse'] },
     card: {
       type: 'array',
       items: {
@@ -224,7 +224,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
   {
     name: 'factory_status',
     title: 'pippy status',
-    description: 'Where the change stands: the four-line card, blockers, intent and next move.',
+    description: 'Where the change stands: the four-line card, stopping findings, intent and next move.',
     inputSchema: EMPTY_ARGS,
     outputSchema: STATUS_SCHEMA,
     annotations: READ_ONLY,
@@ -246,6 +246,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       properties: {
         staged: { type: 'boolean', description: 'Read what is staged for commit instead of the working change.' },
         base: { type: 'string', description: 'Read what this branch adds over a git ref.' },
+        strict: { type: 'boolean', description: 'Restore the pre-advice answer: every historically blocking rule stops.' },
       },
       additionalProperties: false,
     },
@@ -275,6 +276,7 @@ export const MCP_TOOLS: readonly McpTool[] = [
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['pass', 'fail', 'retry', 'restart'], description: 'The move to attempt.' },
+        strict: { type: 'boolean', description: 'Restore the pre-advice answer for the scan gate.' },
       },
       required: ['action'],
       additionalProperties: false,
@@ -285,7 +287,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
     name: 'pippy_check',
     title: 'Check the change',
     description: 'Scan the change, prove the gate and return the card with the one next command.',
-    inputSchema: EMPTY_ARGS,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        strict: { type: 'boolean', description: 'Restore the pre-advice answer: every historically blocking rule stops.' },
+      },
+      additionalProperties: false,
+    },
     outputSchema: CHECK_SCHEMA,
     annotations: READ_ONLY,
   },
@@ -311,7 +319,7 @@ export const MCP_PROMPTS: readonly McpPrompt[] = [
   {
     name: 'fix_change',
     title: 'Fix the change',
-    description: 'Repair the first blocking finding and prove the fix before moving on.',
+    description: 'Repair the first finding it reports and prove the fix before moving on.',
     arguments: [],
     messages: [
       {
@@ -320,7 +328,7 @@ export const MCP_PROMPTS: readonly McpPrompt[] = [
           type: 'text',
           text: [
             'Call scan_diff on this change. Repair the first line it reports, following the fix on that line.',
-            'Run scan_diff again until it says clean, then check_invariants, then pippy_check.',
+            'Run scan_diff again until it says clean or only advice remains, then check_invariants, then pippy_check.',
             'Stop when pippy_check gives a next command you have carried out and the change is clean.',
           ].join(' '),
         },
@@ -330,7 +338,7 @@ export const MCP_PROMPTS: readonly McpPrompt[] = [
   {
     name: 'explain_block',
     title: 'Explain the block',
-    description: 'Say which gate closed the step, what clears it and what proves the repair.',
+    description: 'Say which finding needs a look, what clears it and what proves the repair.',
     arguments: [],
     messages: [
       {
@@ -338,7 +346,7 @@ export const MCP_PROMPTS: readonly McpPrompt[] = [
         content: {
           type: 'text',
           text: [
-            'Call factory_status. If the card says blocked, name the gate or finding that closed it.',
+            'Call factory_status. If the card says it needs a look, name the finding and why it matters.',
             'Quote the one repair line it gives, say which tool proves the repair, and do not call factory_advance yet.',
           ].join(' '),
         },
@@ -390,7 +398,7 @@ export const MCP_PROMPTS: readonly McpPrompt[] = [
 
 export interface McpToolOutcome {
   readonly text: string;
-  /** True only when the tool could not answer, never for a blocked change. */
+  /** True only when the tool could not answer, never for a change that needs a look. */
   readonly failed?: boolean;
   /** A JSON object matching the tool's outputSchema; the text stays for older clients. */
   readonly structured?: Readonly<Record<string, unknown>>;

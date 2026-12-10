@@ -1,6 +1,7 @@
 import {
   checkTamper,
   detectLayersOf,
+  effectiveStoppingRules,
   layersWithLocked,
   mergeScopes,
   parseDiffEdits,
@@ -15,13 +16,15 @@ import {
   type LayerModel,
   type ScanVerdict,
 } from '../core/index.js';
-import { pippyPaths, readPathAliases, readSourceTexts, readWorkingDiff } from '../shell/index.js';
+import { pippyPaths, readJson, readPathAliases, readSourceTexts, readWorkingDiff } from '../shell/index.js';
 import { readVerifiedSpec } from './project.js';
 
 export interface ScanRequest {
   readonly diff: boolean;
   readonly staged: boolean;
   readonly base: string | undefined;
+  /** Restore the pre-advice answer: every historically blocking rule stops. */
+  readonly strict?: boolean;
 }
 
 export interface ScanFacts {
@@ -30,6 +33,13 @@ export interface ScanFacts {
   readonly layers: LayerModel;
   readonly evidence: GateEvidence;
   readonly verdict: ScanVerdict;
+  /** The stopping policy this scan ran under, from .pippy/review.json or --strict. */
+  readonly stops: readonly string[];
+}
+
+/** The stopping policy in force for a project: --strict, else its review.json, else the secret-only default. */
+export function stoppingRulesFor(root: string, strict = false): readonly string[] {
+  return effectiveStoppingRules(readJson(pippyPaths(root).review), strict);
 }
 
 export type ScanCollection = { readonly facts: ScanFacts } | { readonly error: string };
@@ -48,11 +58,12 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
       ? detectLayersOf(sources)
       : layersWithLocked(locked.spec.layers, sources.map((source) => sourceFileOf(source.path, source.content)));
   const aliases = readPathAliases(root);
+  const stops = stoppingRulesFor(root, request.strict === true);
   const evidence: GateEvidence = { count: sources.length, skipped: unreadable, capped: truncated };
 
   if (!request.diff && !request.staged && request.base === undefined) {
-    const report = scanSources(sources, layers, aliases);
-    return { facts: { findings: report.findings, files: sources.length, layers, evidence, verdict: scanVerdict(report.findings, evidence) } };
+    const report = scanSources(sources, layers, aliases, undefined, stops);
+    return { facts: { findings: report.findings, files: sources.length, layers, evidence, verdict: scanVerdict(report.findings, evidence, stops), stops } };
   }
 
   const working = readWorkingDiff(root, {
@@ -73,8 +84,8 @@ export function collectFindings(root: string, request: ScanRequest): ScanCollect
   const scope = mergeScopes(parseUnifiedDiff(working.text), wholeFiles(untracked));
   // The changed scope is also what the untested-module sensor reads: it asks
   // which modules this change touched, not which exist.
-  const report = scanSources(sources, layers, aliases, scope);
+  const report = scanSources(sources, layers, aliases, scope, stops);
   // Tamper is about the diff itself - a changed spec, a deleted test - so it is not scope-filtered.
   const findings = [...withinScope(report.findings, scope), ...checkTamper(parseDiffEdits(working.text))];
-  return { facts: { findings, files: sources.length, layers, evidence, verdict: scanVerdict(findings, evidence) } };
+  return { facts: { findings, files: sources.length, layers, evidence, verdict: scanVerdict(findings, evidence, stops), stops } };
 }

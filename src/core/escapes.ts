@@ -4,7 +4,7 @@ import { codeText, lineOfOffset, matchingBracket, type LexedSource } from './lex
 
 /**
  * A suppressed type error is a claim the compiler was never allowed to check.
- * The factory blocks the three ways a TypeScript or Python file can silence it,
+ * The factory flags the three ways a TypeScript or Python file can silence it,
  * and warns where a switch can silently miss a new state.
  */
 export function checkEscapes(sources: readonly LexedSource[]): Finding[] {

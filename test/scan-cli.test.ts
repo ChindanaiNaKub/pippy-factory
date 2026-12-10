@@ -12,17 +12,19 @@ const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const roots: string[] = [];
 
 /**
- * Intent, from the approved plan and the captain's words ("detect the ai slop
- * producing code", "understand under 2 seconds"): the real pippy command blocks
- * a bad change with exit code 2, says what and where in one line per finding,
- * and stays quiet on a clean project.
+ * Intent, from the approved plan as revised by PIF-39 ("suggested but not
+ * forced") and the captain's words ("detect the ai slop producing code",
+ * "understand under 2 seconds"): the real pippy command advises on a bad
+ * change at exit 0 by default, exits 2 only for a stopping rule or refused
+ * evidence, says what and where in one line per finding, and stays quiet on a
+ * clean project.
  */
 describe('pippy scan end to end', () => {
   after(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  it('blocks a Core file that imports the Shell and names the line', () => {
+  it('flags a Core file that imports the Shell as needing a look and names the line', () => {
     const root = repo({
       'package.json': JSON.stringify({ name: 'fixture', scripts: { test: 'node --test' } }),
       'src/core/order.ts': ["import { saveOrder } from '../shell/store.js';", 'export function place(id: string) {', '  return saveOrder(id);', '}'].join('\n'),
@@ -30,8 +32,8 @@ describe('pippy scan end to end', () => {
     });
 
     const result = run(root, 'scan');
-    assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stdout, /pippy scan · blocked · 1 blocking finding/);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /pippy scan · needs a look · 0 stopping findings · \d+ advisory/);
     assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
   });
 
@@ -44,7 +46,7 @@ describe('pippy scan end to end', () => {
     });
 
     const result = run(root, 'scan');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /src\/core\/build\/order\.ts:1 boundary\/import/);
     assert.doesNotMatch(result.stdout, /dist\/generated\.ts/);
   });
@@ -58,7 +60,7 @@ describe('pippy scan end to end', () => {
     });
 
     const result = run(root, 'scan');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
   });
 
@@ -74,7 +76,7 @@ describe('pippy scan end to end', () => {
     });
 
     const result = run(root, 'scan');
-    assert.equal(result.status, 2, result.stderr);
+    assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /src\/core\/order\.ts:1 boundary\/import/);
   });
 
@@ -83,7 +85,7 @@ describe('pippy scan end to end', () => {
 
     const result = run(root, 'scan');
     assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stdout, /pippy scan · refuse · 0 blocking findings · 0 warnings · 0 files/);
+    assert.match(result.stdout, /pippy scan · refuse · 0 stopping findings · 0 advisory · 0 files/);
     assert.match(result.stdout, /no sources were read/);
 
     const json = run(root, 'scan', '--json');
@@ -104,7 +106,7 @@ describe('pippy scan end to end', () => {
 
     const result = run(root, 'scan');
     assert.equal(result.status, 2, result.stderr);
-    assert.match(result.stdout, /pippy scan · refuse · 0 blocking findings/);
+    assert.match(result.stdout, /pippy scan · refuse · 0 stopping findings/);
     assert.match(result.stdout, /1 unreadable source skipped/);
   });
 
@@ -117,7 +119,7 @@ describe('pippy scan end to end', () => {
 
     const result = run(root, 'scan');
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /pippy scan · clean · 0 blocking findings · 0 warnings/);
+    assert.match(result.stdout, /pippy scan · clean · 0 stopping findings · 0 advisory/);
   });
 
   it('reports only the lines the working change added', () => {
@@ -128,7 +130,7 @@ describe('pippy scan end to end', () => {
 
     const before = run(root, 'scan', '--diff');
     assert.equal(before.status, 0, before.stderr);
-    assert.match(before.stdout, /0 blocking findings/);
+    assert.match(before.stdout, /0 stopping findings/);
 
     writeFileSync(
       join(root, 'src', 'core', 'random.ts'),
@@ -136,7 +138,7 @@ describe('pippy scan end to end', () => {
     );
 
     const afterEdit = run(root, 'scan', '--diff');
-    assert.equal(afterEdit.status, 2, afterEdit.stderr);
+    assert.equal(afterEdit.status, 0, afterEdit.stderr);
     assert.match(afterEdit.stdout, /src\/core\/random\.ts:2 purity\/random/);
     assert.doesNotMatch(afterEdit.stdout, /src\/core\/clock\.ts/);
   });
@@ -148,14 +150,14 @@ describe('pippy scan end to end', () => {
     });
 
     const result = run(root, 'scan', '--json');
-    assert.equal(result.status, 2);
+    assert.equal(result.status, 0, result.stderr);
     const parsed = JSON.parse(result.stdout) as {
       verdict: string;
       blocking: number;
       findings: { rule: string; path: string; line: number; message: string }[];
     };
-    assert.equal(parsed.verdict, 'blocked');
-    assert.equal(parsed.blocking, 2);
+    assert.equal(parsed.verdict, 'needs a look');
+    assert.equal(parsed.blocking, 0);
     assert.deepEqual(
       parsed.findings.map((entry) => `${entry.rule}@${entry.path}:${entry.line}`),
       ['purity/clock@src/core/order.ts:2', 'purity/random@src/core/order.ts:2'],
@@ -180,7 +182,7 @@ describe('pippy scan end to end', () => {
   it('scans pippy-factory itself clean', () => {
     const result = run(REPO_ROOT, 'scan');
     assert.equal(result.status, 0, result.stdout);
-    assert.match(result.stdout, /pippy scan · clean · 0 blocking findings/);
+    assert.match(result.stdout, /pippy scan · clean · 0 stopping findings · \d+ advisory/);
   });
 });
 
