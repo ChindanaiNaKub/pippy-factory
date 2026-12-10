@@ -130,15 +130,16 @@ describe('pippy mcp protocol', () => {
     assert.equal(typeof properties['steps']?.['maximum'], 'number');
   });
 
-  it('lists and resolves the three prompts a client shows as commands', async () => {
+  it('lists and resolves the four prompts a client shows as commands', async () => {
     const listed = (await resultOf(modern('prompts/list', '2026-07-28'))).prompts as readonly { readonly name: string }[];
     assert.deepEqual(
       listed.map((prompt) => prompt.name),
-      ['fix_change', 'explain_block', 'ship_check'],
+      ['fix_change', 'explain_block', 'explain_rule', 'ship_check'],
     );
 
     for (const prompt of MCP_PROMPTS) {
-      const result = await resultOf(request('prompts/get', { name: prompt.name, arguments: {} }));
+      const args = prompt.name === 'explain_rule' ? { rule: 'boundary/import' } : {};
+      const result = await resultOf(request('prompts/get', { name: prompt.name, arguments: args }));
       assert.equal(result.resultType, 'complete');
       assert.equal(result.description, prompt.description);
       const messages = result.messages as readonly { readonly role: string; readonly content: { readonly text: string } }[];

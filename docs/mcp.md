@@ -27,8 +27,13 @@ outside world, so a client can stop asking for approval to read the card.
 `structuredContent` that matches their advertised `outputSchema`; the plain text
 is still there for older clients.
 
-Three prompts — `/fix_change`, `/explain_block` and `/ship_check` — hand the
-agent the repair, block and ship loops. It also serves `pippy://context` and
+Four prompts — `/fix_change`, `/explain_block`, `/explain_rule` and
+`/ship_check` — hand the agent the repair, block, explain and ship loops.
+`/explain_rule` takes a required `rule` argument (a rule id such as
+`boundary/import`) and renders that rule's bad example, why it hurts, what it
+costs later, its good example and the question to ask, from the same rule
+table as `pippy explain <rule-id>`, so the prompt and the terminal cannot
+drift apart. It also serves `pippy://context` and
 `pippy://status` as resources. A tool that cannot answer says so as an error
 result; a blocked change is an ordinary answer, because an agent should read the
 repair, not a failure.

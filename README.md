@@ -59,7 +59,8 @@ MCP, lifecycle hooks, git and the terminal. Read the repair, not a report.
 ```bash
 pippy adapters              # wire the agents installed here, changing nothing that was there
 pippy doctor                # what each agent has wired, and the command that fixes it
-pippy mcp                   # speak MCP on stdio: six tools, three prompts, two resources
+pippy mcp                   # speak MCP on stdio: six tools, four prompts, two resources
+pippy explain <rule-id>     # why one rule matters: bad example, cost later, good example, the question to ask
 ```
 
 Every command exits `0` ready, `1` error, `2` blocked, refused or spec tampered.

@@ -92,8 +92,8 @@ export type {
 export { extractImports, isCodeFile, languageOf } from './imports.js';
 export type { Language } from './imports.js';
 
-export { PROOF_RULES, RULES, countFindings, dedupeFindings, finding, ruleFix, ruleSeverity, ruleVoice, sortFindings } from './findings.js';
-export type { Finding, FindingCounts, ProofRule, RuleDefinition, RuleHorizon, RuleTier, RuleVoice, Severity } from './findings.js';
+export { PROOF_RULES, RULES, countFindings, dedupeFindings, finding, formatRuleExplanation, ruleExplanation, ruleFix, ruleSeverity, ruleVoice, sortFindings } from './findings.js';
+export type { Finding, FindingCounts, ProofRule, RuleDefinition, RuleExplanation, RuleHorizon, RuleTier, RuleVoice, Severity } from './findings.js';
 
 export { hotspotScore, rankHotspots } from './hotspots.js';
 export type { Hotspot } from './hotspots.js';

@@ -15,7 +15,8 @@ pippy adapters --dry-run       # print what would change, write nothing
 pippy adapters --remove        # restore hooks and drop only entries pippy wrote
 pippy doctor [--json]   # what each agent has wired, and the command that fixes it
 pippy adapters --agent claude   # add the CLAUDE.md import when Claude Code needs it
-pippy mcp               # speak MCP on stdio: six tools, three prompts, two resources
+pippy mcp               # speak MCP on stdio: six tools, four prompts, two resources
+pippy explain <rule-id>   # why one rule matters, for a person reading agent code
 pippy hook <agent>      # what a lifecycle hook calls; exit 2 blocks the change
 pippy hook claude SessionStart  # the four-chunk card as hook JSON, no gate
 ```
@@ -63,7 +64,11 @@ src/core/order.ts:1 boundary/import · move the import outward or depend on an i
 
 A hook can run it on every edit and hand the lines straight back to the agent.
 Every rule states both its severity and its one-line repair in
-`src/core/findings.ts`.
+`src/core/findings.ts`. `pippy explain <rule-id>` (and the MCP
+`/explain_rule` prompt, which takes the same rule id) prints that rule's bad
+example, why it hurts, what it costs later, its good example and the question
+only a person can answer, from the same table, so a reader can judge the code
+instead of trusting it blindly.
 
 ## Hooks
 

@@ -3,10 +3,13 @@ import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   FACTORY_ACTIONS,
+  RULES,
   agentDiagnostics,
   buildSpec,
   countFindings,
   createSpecLock,
+  formatRuleExplanation,
+  ruleExplanation,
   hashSpec,
   parseSpec,
   parseSpecLock,
@@ -65,6 +68,9 @@ commands:
   scan --agent          one terse repair line per finding, for a coding agent
   scan --staged         scan only what is staged for commit
   scan --base <ref>     scan only what this branch adds over a ref
+  explain <rule-id>     why one rule matters: bad example, cost later, good example, the question to ask
+  explain <rule-id> --json
+                        the same explanation as JSON, from the one rule table
   adapters [--all|--agent <id>] [--dry-run|--remove]
                         wire the agents installed here, or --all for every one
   doctor [--json]       one line per agent: what is wired and the command that fixes it
@@ -157,6 +163,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return watchCommand(root, options);
     case 'intent':
       return emit(intent(root, { yes: options.yes, no: options.no, json: options.json }), options.json);
+    case 'explain':
+      return explainCommand(rest, options);
     case 'scan':
       return scanCommand(root, options);
     case 'prove':
@@ -468,6 +476,29 @@ function scanCommand(root: string, options: CliOptions): number {
     writeScan(counts, findings, files, layers.kind, verdict, reasons);
   }
   return verdict === 'clean' ? 0 : 2;
+}
+
+/**
+ * `pippy explain <rule>`: one rule from the one table, offline and word for
+ * word the voice the card already prints. An unknown id is an error that names
+ * the known ids, because an explanation invented for a missing rule would be
+ * exactly the unreasoned advice this command exists to replace.
+ */
+function explainCommand(args: readonly string[], options: CliOptions): number {
+  const ruleId = args.find((argument) => !argument.startsWith('-'));
+  const known = RULES.map((rule) => rule.id).join(', ');
+  if (ruleId === undefined) {
+    writeError(`explain needs a rule id: ${known}`);
+    return 1;
+  }
+  const explanation = ruleExplanation(ruleId);
+  if (explanation === undefined) {
+    writeError(`unknown rule: ${ruleId} · known rules: ${known}`);
+    return 1;
+  }
+  if (options.json) writeJsonLine(explanation);
+  else for (const line of formatRuleExplanation(explanation)) write(line);
+  return 0;
 }
 
 /** The glance card and the intent check share one way of printing, so both stay four lines or fewer. */

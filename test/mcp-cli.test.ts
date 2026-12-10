@@ -21,7 +21,7 @@ describe('pippy mcp end to end', () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  it('answers a whole session: discovery, handshake, six tools, three prompts and both resources', () => {
+  it('answers a whole session: discovery, handshake, six tools, four prompts and both resources', () => {
     const root = briefed('session');
     const { replies } = session(root, [
       {
@@ -46,7 +46,7 @@ describe('pippy mcp end to end', () => {
     );
     assert.deepEqual(
       replyAt(replies, 3).result.prompts?.map((prompt) => prompt.name),
-      ['fix_change', 'explain_block', 'ship_check'],
+      ['fix_change', 'explain_block', 'explain_rule', 'ship_check'],
     );
     assert.deepEqual(
       replyAt(replies, 4).result.resources?.map((resource) => resource.uri),

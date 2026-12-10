@@ -1,4 +1,4 @@
-import { MCP_TOOLS } from '../core/index.js';
+import { MCP_PROMPTS, MCP_TOOLS } from '../core/index.js';
 import { MARKER, launcherCommand } from './launcher.js';
 
 /**
@@ -23,7 +23,7 @@ export function guideBody(): readonly string[] {
     '',
     'Exit `0` means pass, `2` means blocked or a broken spec lock, `1` means an error. Silence from a hook means the edit passed; repair lines or exit `2` mean fix the first line and repeat.',
     '',
-    'With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block` and `ship_check` prompts follow this loop.',
+    'With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block`, `explain_rule` and `ship_check` prompts follow this loop; `explain_rule` (or `pippy explain <rule>`) prints one rule\'s bad example, why it hurts, what it costs later, its good example and the question to ask.',
   ];
 }
 
@@ -32,7 +32,7 @@ export function guideTools(): readonly string[] {
   return [
     '',
     `MCP tools: ${MCP_TOOLS.map((tool) => `\`${tool.name}\``).join(', ')}.`,
-    'Prompts: `/fix_change`, `/explain_block`, `/ship_check`.',
+    `Prompts: ${MCP_PROMPTS.map((prompt) => `/\`${prompt.name}\``).join(', ')}.`,
   ];
 }
 

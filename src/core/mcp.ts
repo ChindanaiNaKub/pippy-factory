@@ -9,6 +9,8 @@
  * both, so a client cannot reach a different factory by choosing an era.
  */
 
+import { RULES, formatRuleExplanation, ruleExplanation } from './findings.js';
+
 /** The highest legacy version this server speaks; the initialize answer uses it. */
 export const MCP_PROTOCOL_VERSION = '2025-06-18';
 /** The stateless version whose per-request metadata and discovery this server speaks. */
@@ -49,6 +51,7 @@ export interface McpResource {
 export interface McpPromptArgument {
   readonly name: string;
   readonly description: string;
+  readonly required?: boolean;
 }
 
 export interface McpPromptMessage {
@@ -343,6 +346,28 @@ export const MCP_PROMPTS: readonly McpPrompt[] = [
     ],
   },
   {
+    name: 'explain_rule',
+    title: 'Explain one rule',
+    description: 'Why one pippy rule matters: the bad example, why it hurts, what it costs later, the good example and the question to ask.',
+    arguments: [
+      {
+        name: 'rule',
+        description: `A pippy rule id, such as boundary/import. Known rules: ${RULES.map((rule) => rule.id).join(', ')}.`,
+        required: true,
+      },
+    ],
+    // prompts/get replaces this template with the named rule's sections from RULES; the template only stands for listing.
+    messages: [
+      {
+        role: 'user',
+        content: {
+          type: 'text',
+          text: 'Explain the pippy rule named by the rule argument: show its bad example, why it hurts, what it costs later, its good example, and end with the question only a person can answer.',
+        },
+      },
+    ],
+  },
+  {
     name: 'ship_check',
     title: 'Check before shipping',
     description: 'Read the whole gate before a Ship move, and ask a person for the intent answer.',
@@ -546,6 +571,24 @@ export async function handleMcpMessage(message: McpMessage, handlers: McpHandler
     }
     const prompt = MCP_PROMPTS.find((candidate) => candidate.name === name);
     if (prompt === undefined) return failure(message.id, MCP_ERRORS.invalidParams, `unknown prompt: ${name}`);
+    if (prompt.name === 'explain_rule') {
+      const args = params['arguments'];
+      const ruleId = typeof args === 'object' && args !== null ? (args as Record<string, unknown>)['rule'] : undefined;
+      const known = RULES.map((rule) => rule.id).join(', ');
+      if (typeof ruleId !== 'string' || ruleId.length === 0) {
+        return failure(message.id, MCP_ERRORS.invalidParams, `explain_rule needs a rule argument: ${known}`);
+      }
+      const explanation = ruleExplanation(ruleId);
+      if (explanation === undefined) {
+        return failure(message.id, MCP_ERRORS.invalidParams, `unknown rule: ${ruleId} · known rules: ${known}`);
+      }
+      const text = [
+        `Explain pippy rule ${explanation.id} to a person learning to judge agent-written code, without blindly trusting it.`,
+        'Use these pippy facts and the same section order as `pippy explain`, then end by asking the question only a person can answer. Do not fix the code yet.',
+        ...formatRuleExplanation(explanation),
+      ].join('\n');
+      return reply(message.id, { description: prompt.description, messages: [{ role: 'user', content: { type: 'text', text } }] });
+    }
     return reply(message.id, { description: prompt.description, messages: prompt.messages });
   }
 

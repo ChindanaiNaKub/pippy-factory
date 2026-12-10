@@ -399,6 +399,58 @@ export function ruleVoice(rule: string): RuleVoice {
   };
 }
 
+/** One rule made teachable: its voice plus the title, severity and fix a person needs to judge it. */
+export interface RuleExplanation {
+  readonly id: string;
+  readonly title: string;
+  readonly severity: Severity;
+  readonly tier: RuleTier;
+  readonly fix: string;
+  readonly why: string;
+  readonly later: string;
+  readonly horizon: RuleHorizon;
+  readonly ask: string;
+  readonly goodExample: string;
+  readonly badExample: string;
+}
+
+/** The explanation of one rule from the one table; an unknown id has no explanation to invent. */
+export function ruleExplanation(rule: string): RuleExplanation | undefined {
+  const definition = RULES.find((candidate) => candidate.id === rule);
+  if (definition === undefined) return undefined;
+  return {
+    id: definition.id,
+    title: definition.title,
+    severity: definition.severity,
+    tier: definition.tier,
+    fix: definition.fix,
+    why: definition.why,
+    later: definition.later,
+    horizon: definition.horizon,
+    ask: definition.ask,
+    goodExample: definition.goodExample,
+    badExample: definition.badExample,
+  };
+}
+
+/**
+ * The sections every surface prints for one rule, in the order a reader learns
+ * to judge it: the bad shape, why it hurts, what it costs later, the good shape,
+ * then the question only a person can answer. One formatter serves the CLI and
+ * the MCP prompt, so neither can drift from the table the card reads.
+ */
+export function formatRuleExplanation(explanation: RuleExplanation): readonly string[] {
+  return [
+    `pippy explain ${explanation.id} · ${explanation.title} · ${explanation.severity} · ${explanation.tier}`,
+    `  Bad example: ${explanation.badExample}`,
+    `  Why it hurts: ${explanation.why}`,
+    `  What it costs later: ${explanation.later} (${explanation.horizon})`,
+    `  Good example: ${explanation.goodExample}`,
+    `  Ask: ${explanation.ask}`,
+    `  Fix: ${explanation.fix}`,
+  ];
+}
+
 export function finding(rule: string, path: string, line: number, message: string): Finding {
   return { rule, severity: ruleSeverity(rule), path, line, message };
 }
