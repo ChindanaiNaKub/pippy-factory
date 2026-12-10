@@ -79,7 +79,7 @@ commands:
   explain <rule-id>     why one rule matters: bad example, cost later, good example, the question to ask
   explain <rule-id> --json
                         the same explanation as JSON, from the one rule table
-  --strict              findings advise instead of stopping, unless named in .pippy/review.json (default: only integrity/secret stops); --strict restores the old block-everything answer
+  --strict              findings advise instead of stopping, unless named in .pippy/review.json (default: only integrity/secret stops, plus boundary/import when a profile is declared in .pippy/layers.json); --strict restores the old block-everything answer
   adapters [--all|--agent <id>] [--dry-run|--remove]
                         wire the agents installed here, or --all for every one
   doctor [--json]       one line per agent: what is wired and the command that fixes it
