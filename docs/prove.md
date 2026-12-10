@@ -4,7 +4,7 @@ Back to the [front door](../README.md).
 
 `pippy prove` is the gate that catches what a green test suite hides. It runs its
 checks over the locked spec and the whole-project scan, and prints one verdict.
-A sensor finding the stopping policy names blocks prove, so Ship cannot pass over a stopped violation; every other finding is advice beside the verdict.
+A sensor finding the stopping policy names blocks prove, so Ship cannot pass over a stopped violation; every other sensor finding never refuses prove, and `pippy scan` and `pippy glance` report it as advice.
 Prove also runs the locked native commands (typecheck, build and test when the
 spec carries them), cached by tree plus spec digest in `.pippy/native.json`, so
 a repeat prove on an unchanged tree does not re-run the suite:
