@@ -29,7 +29,8 @@ npm run check
    next?" and "why does this matter?" have one answer each. Whether a finding
    stops a change is not the table's answer: the stopping policy
    (`effectiveStoppingRules` there, fed by `.pippy/review.json`) decides — by
-   default only `integrity/secret` stops, and `--strict` restores the
+   default only `integrity/secret` stops, plus `boundary/import` when a profile
+   is declared in `.pippy/layers.json`, and `--strict` restores the
    severity answer. Severity now only records which rules blocked before the
    advice-first default.
 3. Sensors are pure functions over file text: they take lexed sources, never read

@@ -59,7 +59,8 @@ export interface RuleVoice {
  * so one place answers "which rules blocked historically?", "what do I do next?" and
  * "why does this matter?". Whether a finding stops a change is the stopping
  * policy's answer (see effectiveStoppingRules), not this table's: by default
- * only a secret in source stops, and --strict restores the severity answer.
+ * only a secret in source stops, plus boundary/import when a profile is declared
+ * in .pippy/layers.json, and --strict restores the severity answer.
  * Cognitive load and accumulated debt were always warn-tier style and size.
  */
 export const RULES: readonly RuleDefinition[] = [
