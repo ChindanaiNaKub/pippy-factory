@@ -97,6 +97,31 @@ describe('pippy doctor', () => {
     assert.equal(guard?.state, 'missing', 'a foreign PreToolUse group is not the guard');
   });
 
+  it('reads the inline guard from config.toml, not from a foreign heading beside a pippy hook', () => {
+    const inline = [
+      '[[hooks.PreToolUse]]',
+      'matcher = "Bash"',
+      '',
+      '[[hooks.PreToolUse.hooks]]',
+      'type = "command"',
+      'command = "echo mine"',
+      '',
+      '[[hooks.PostToolUse]]',
+      'matcher = "Edit|Write|apply_patch"',
+      '',
+      '[[hooks.PostToolUse.hooks]]',
+      'type = "command"',
+      'command = "node .pippy/agent/pippy.mjs hook codex"',
+      'timeout = 30',
+      '',
+    ].join('\n');
+    const root = repo({ '.codex/config.toml': inline });
+    const out = run(root, 'doctor', '--json');
+    const report = JSON.parse(out.stdout) as { agents: { id: string; checks: { name: string; state: string }[] }[] };
+    const guard = report.agents.find((agent) => agent.id === 'codex')?.checks.find((check) => check.name === 'bypass guard');
+    assert.equal(guard?.state, 'missing', 'a foreign inline PreToolUse heading beside pippy hooks is not the guard');
+  });
+
   it('checks the handshake instead of trusting a file that looks right', () => {
     const root = wired();
     writeFileSync(join(root, RECORDED), `${join(root, 'gone', 'main.js')}\n`);

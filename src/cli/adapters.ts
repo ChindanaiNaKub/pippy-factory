@@ -601,14 +601,19 @@ function removeToml(ctx: Context, path: string): FileOutcome {
       if (event !== null) ownEvents.add(event[1] ?? '');
     }
   }
-  const kept = blocks.filter((block) => {
+  const kept = blocks.filter((block, index) => {
     const heading = block.heading ?? '';
     if (/^\s*\[mcp_servers\.pippy\]\s*$/.test(heading)) return false;
+    const isOwn = (candidate: (typeof blocks)[number]): boolean => /hook codex/.test(candidate.body) && hasOurPath(candidate.body);
+    // Pippy's group heading goes with its own subsection, or every
+    // install/remove cycle would leave another empty shell behind. A foreign
+    // group for the same event keeps its heading and its handler.
+    const header = /^\s*\[\[hooks\.([^.\]]+)\]\]\s*$/.exec(heading);
+    const next = blocks[index + 1];
+    if (header !== null && next !== undefined && next.heading?.trim() === `[[hooks.${header[1] ?? ''}.hooks]]` && isOwn(next)) return false;
     const event = /^\s*\[\[hooks\.([^.\]]+)/.exec(heading);
     if (event === null || !ownEvents.has(event[1] ?? '')) return true;
-    // A foreign group for the same event keeps its block; only pippy's own goes.
-    const own = /hook codex/.test(block.body) && hasOurPath(block.body);
-    return !own;
+    return !isOwn(block);
   });
   const text = kept
     .flatMap((block) => block.lines)

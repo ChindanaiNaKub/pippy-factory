@@ -82,7 +82,8 @@ pippy hook claude SessionStart  # print the card as JSON context, never block
 pippy hook claude PreToolUse  # Bash only: name a hook bypass spelling, exit 2 only when hook/bypass is named to stop
 ```
 
-At most four repair lines reach stderr and nothing reaches stdout, so the agent
+At most four repair lines reach stderr and nothing reaches stdout but a
+pre-tool hook's JSON advice (below), so the agent
 reads a fix and not a report. A hook on a project that was never briefed, on a
 payload that is not JSON, or on a pippy bug exits `0` with one line, because a
 hook must never be the reason someone cannot work.

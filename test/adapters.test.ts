@@ -187,6 +187,9 @@ describe('pippy adapters', () => {
     const removed = read(join(root, '.codex/config.toml'));
     assert.match(removed, /echo mine/, 'removal keeps the foreign group');
     assert.equal(removed.includes('hook codex'), false, 'removal takes only pippy groups');
+    assert.equal(removed.includes('[[hooks.PostToolUse]]'), false, 'no empty pippy group heading is left behind');
+    assert.equal(removed.includes('[[hooks.Stop]]'), false, 'no empty pippy group heading is left behind');
+    assert.equal(removed.split('[[hooks.PreToolUse]]').length - 1, 1, 'only the foreign PreToolUse heading remains');
   });
 
   it('keeps a hook that was already there and runs it before the factory gate', () => {
