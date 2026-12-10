@@ -195,7 +195,7 @@ describe('pippy mcp end to end', () => {
     assert.equal(lines.length, 5);
     assert.match(lines[0] ?? '', /^pippy · needs a look · /);
     assert.match(lines[3] ?? '', /^Next src\/core\/leak\.ts:1 boundary\/import/);
-    assert.equal(lines[4], 'Check scan 0 stopping · 1 advisory · prove pass');
+    assert.equal(lines[4], 'Check scan 0 stopping · 2 advisory · prove pass');
     assert.equal(checked.result.structuredContent?.['verdict'], 'needs a look');
   });
 

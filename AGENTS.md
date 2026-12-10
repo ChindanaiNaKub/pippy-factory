@@ -14,7 +14,7 @@ Stop when no stopping finding stands, the proof passes and the next command need
 
 Exit `0` means ready (advice included), `2` means a stopping finding, refused evidence or a broken spec lock, `1` means an error. A hook prints advice lines at exit `0`; weigh each one with its why and ask instead of treating silence as the only success.
 
-With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block` and `ship_check` prompts follow this loop.
+With MCP tools, use `scan_diff`, `check_invariants` and `pippy_check` for the card and its one next command, `factory_status` and `factory_context` to read, and `factory_advance` to move a step. The `fix_change`, `explain_block`, `explain_rule` and `ship_check` prompts follow this loop; `explain_rule` (or `pippy explain <rule>`) prints one rule's bad example, why it hurts, what it costs later, its good example and the question to ask.
 <!-- pippy-factory: end -->
 
 ## This repository: GitHub Pages
