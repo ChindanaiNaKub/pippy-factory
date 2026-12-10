@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.classList.add('js');</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>pippy-factory · a short pitch</title>
+<meta name="description" content="A five-minute, plain-language pitch: what pippy-factory is, why it matters and how it helps the software your AI assistant writes.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c2662a'/%3E%3Ccircle cx='16' cy='16' r='5.5' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f8f7f3;
+    --panel: #ffffff;
+    --panel-2: #f0eee8;
+    --ink: #191b1f;
+    --ink-2: #4a4d55;
+    --ink-3: #787b84;
+    --line: #e2dfd7;
+    --line-2: #c9c5ba;
+    --accent: #a9541b;
+    --accent-soft: #f8ebe0;
+
+    --bg: light-dark(oklch(0.975 0.006 95.1), oklch(0.168 0.008 271));
+    --panel: light-dark(oklch(1 0 none), oklch(0.212 0.01 268.2));
+    --panel-2: light-dark(oklch(0.95 0.008 91.5), oklch(0.245 0.012 264.3));
+    --ink: light-dark(oklch(0.215 0.009 264.4), oklch(0.955 0.007 97.4));
+    --ink-2: light-dark(oklch(0.415 0.022 264.3), oklch(0.826 0.012 264.5));
+    --ink-3: light-dark(oklch(0.575 0.02 261.3), oklch(0.66 0.018 262.7));
+    --line: light-dark(oklch(0.895 0.013 86.8), oklch(0.302 0.016 264.3));
+    --line-2: light-dark(oklch(0.82 0.016 86.4), oklch(0.38 0.021 262.6));
+    --accent: light-dark(oklch(0.535 0.14 51.2), oklch(0.782 0.121 60.9));
+    --accent-soft: light-dark(oklch(0.955 0.028 73.2), oklch(0.262 0.028 66.4));
+
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  [data-theme="light"] { color-scheme: light; }
+  [data-theme="dark"] { color-scheme: dark; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { height: 100%; }
+  body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.5;
+    text-wrap: pretty;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+  p, h1, h2, h3 { margin: 0; }
+  .eyebrow, .kicker {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  h1 {
+    font-size: clamp(2.35rem, 6.1vw, 4.5rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    font-weight: 650;
+    max-width: 20ch;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: clamp(1.85rem, 4.3vw, 3rem);
+    line-height: 1.06;
+    letter-spacing: -0.03em;
+    font-weight: 650;
+    max-width: 26ch;
+    text-wrap: balance;
+  }
+  .lead {
+    font-size: clamp(1.05rem, 1.6vw, 1.4rem);
+    line-height: 1.45;
+    color: var(--ink-2);
+    max-width: 48ch;
+  }
+  .note {
+    font-size: 0.95rem;
+    color: var(--ink-3);
+    max-width: 52ch;
+  }
+  .meta {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  /* Without JavaScript the six slides read as one stacked document. */
+  .deck { min-height: 100vh; }
+  .slide { display: block; }
+  .board {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: clamp(1rem, 2.4vh, 1.75rem);
+    min-height: 100vh;
+    max-width: 64rem;
+    margin: 0 auto;
+    padding: clamp(2.5rem, 7vh, 5rem) clamp(1.25rem, 5vw, 4rem);
+  }
+
+  .js, .js body { height: 100%; overflow: hidden; }
+  .js .deck { position: fixed; inset: 0; overflow: hidden; }
+  .js .slide {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    opacity: 0;
+    visibility: hidden;
+    transform: translate3d(0, 18px, 0);
+    transition: opacity 0.4s var(--ease), transform 0.4s var(--ease), visibility 0s linear 0.4s;
+  }
+  .js .slide.is-active {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: opacity 0.4s var(--ease), transform 0.4s var(--ease), visibility 0s linear 0s;
+  }
+
+  .cover { background: radial-gradient(52rem 26rem at 8% -12%, var(--accent-soft), transparent 70%); }
+  .cover .board { gap: clamp(1.25rem, 3vh, 2rem); }
+  .wordmark {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 1.05rem;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .wordmark::before {
+    content: "";
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .cover .meta { margin-top: clamp(0.5rem, 2vh, 1.5rem); }
+
+  .points, .rail, .cards { list-style: none; margin: 0; padding: 0; }
+  .points {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem 2.25rem;
+  }
+  .points > li {
+    display: grid;
+    gap: 0.35rem;
+    padding-top: 0.9rem;
+    border-top: 2px solid var(--line);
+  }
+  .points .n {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+  }
+  .points h3 { font-size: 1.12rem; font-weight: 640; letter-spacing: -0.01em; }
+  .points p:last-child { color: var(--ink-2); font-size: 0.98rem; }
+
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: clamp(0.75rem, 2vw, 1.25rem);
+  }
+  .and {
+    align-self: center;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .card {
+    display: grid;
+    align-content: start;
+    gap: 0.4rem;
+    padding: clamp(1rem, 2vw, 1.4rem);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--panel);
+  }
+  .card h3 { font-size: 1.12rem; font-weight: 640; letter-spacing: -0.01em; }
+  .card p { color: var(--ink-2); font-size: 0.98rem; }
+  .card .tag {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+  .card--accent { border-color: var(--line-2); background: var(--accent-soft); }
+  .card--accent .tag { color: var(--accent); }
+  .card--accent p { color: var(--ink); }
+
+  .rail {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-top: 0.25rem;
+  }
+  .rail > li {
+    position: relative;
+    display: grid;
+    gap: 0.35rem;
+    padding-right: 0.35rem;
+  }
+  /* Each stop draws the line to the next one, so none runs past the last dot. */
+  .rail > li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 2.3rem;
+    top: 1.15rem;
+    width: calc(100% + 0.9rem - 2.3rem);
+    height: 1px;
+    background: var(--line-2);
+  }
+  .rail .stop {
+    display: grid;
+    place-items: center;
+    width: 2.3rem;
+    height: 2.3rem;
+    border: 1px solid var(--line-2);
+    border-radius: 50%;
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    color: var(--ink-2);
+  }
+  .rail .name { font-size: 1.02rem; font-weight: 640; letter-spacing: -0.005em; }
+  .rail .say { font-size: 0.9rem; line-height: 1.35; color: var(--ink-2); }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(0.75rem, 2vw, 1.25rem);
+  }
+  .cards .card { gap: 0.5rem; }
+
+  .close .board { gap: clamp(1.1rem, 2.6vh, 1.9rem); }
+  .close .source { margin-top: clamp(0.5rem, 2vh, 1.25rem); display: grid; gap: 0.35rem; }
+  .close a { color: var(--accent); text-underline-offset: 3px; }
+
+  .progress { display: none; }
+  .js .progress {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: 3px;
+    background: var(--line);
+    z-index: 5;
+  }
+  .progress span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transform: scaleX(0);
+    transform-origin: 0 50%;
+    transition: transform 0.4s var(--ease);
+  }
+
+  .bar {
+    position: fixed;
+    left: 50%;
+    bottom: clamp(0.75rem, 2.5vh, 1.5rem);
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.4rem 0.5rem 0.4rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--panel) 88%, transparent);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 8%);
+    z-index: 6;
+  }
+  .dots { display: flex; align-items: center; gap: 0.4rem; }
+  .dots button {
+    width: 0.5rem;
+    height: 0.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--line-2);
+    cursor: pointer;
+    transition: width 0.3s var(--ease), background-color 0.3s var(--ease);
+  }
+  .dots button[aria-current="true"] { width: 1.35rem; background: var(--accent); }
+  .nav { display: flex; align-items: center; gap: 0.5rem; }
+  .nav button {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--line-2);
+    border-radius: 50%;
+    background: var(--panel);
+    color: var(--ink);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .nav button:hover { border-color: var(--accent); color: var(--accent); }
+  .nav button:disabled { opacity: 0.35; cursor: default; }
+  .counter {
+    min-width: 3.4rem;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    color: var(--ink-3);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (max-width: 760px) {
+    h1 { max-width: 16ch; }
+    .points, .cards { grid-template-columns: minmax(0, 1fr); }
+    .pair { grid-template-columns: minmax(0, 1fr); }
+    .and { justify-self: start; }
+    .rail { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 0; }
+    .rail::before {
+      content: "";
+      position: absolute;
+      left: 1.15rem;
+      top: 1.4rem;
+      bottom: 1.4rem;
+      width: 1px;
+      background: var(--line-2);
+    }
+    .rail > li:not(:last-child)::before { content: none; }
+    .rail > li {
+      grid-template-columns: 2.3rem minmax(0, 1fr);
+      align-items: center;
+      gap: 0.1rem 0.85rem;
+      padding: 0.45rem 0;
+    }
+    .rail .stop { grid-row: 1 / 3; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .js .slide { transition: none; }
+    .progress span, .dots button { transition: none; }
+  }
+
+  @media print {
+    .progress, .bar { display: none !important; }
+    body { background: #fff; color: #191b1f; }
+    .js, .js body { height: auto; overflow: visible; }
+    .js .deck { position: static; overflow: visible; }
+    .js .slide, .slide {
+      position: static;
+      overflow: visible;
+      opacity: 1 !important;
+      visibility: visible !important;
+      transform: none !important;
+      break-after: page;
+    }
+    .js .board, .board { min-height: auto; height: auto; break-inside: avoid; padding-block: 2rem; }
+    .cover { background: none; }
+  }
+</style>
+</head>
+<body>
+<main class="deck" id="deck">
+
+  <section class="slide cover" id="slide-1" data-title="Cover">
+    <div class="board">
+      <p class="wordmark">pippy-factory</p>
+      <h1>The AI writes the code. Who checks it?</h1>
+      <p class="lead">pippy-factory is a safety net for software written with AI. It checks the work while it happens, in plain words, and leaves the decision to a person.</p>
+      <p class="meta">A short pitch · open source · runs on your own computer</p>
+    </div>
+  </section>
+
+  <section class="slide" id="slide-2" data-title="The problem">
+    <div class="board">
+      <p class="kicker">The problem</p>
+      <h2>Writing software got fast. Checking it did not.</h2>
+      <ol class="points">
+        <li>
+          <p class="n">01</p>
+          <h3>Minutes, not weeks</h3>
+          <p>An assistant can draft a working feature in an afternoon.</p>
+        </li>
+        <li>
+          <p class="n">02</p>
+          <h3>Nobody reads it all</h3>
+          <p>The work grows faster than anyone has time to review.</p>
+        </li>
+        <li>
+          <p class="n">03</p>
+          <h3>The bill comes later</h3>
+          <p>Bugs, strange code, and parts people are afraid to touch.</p>
+        </li>
+      </ol>
+      <p class="lead">The problem is not speed. It is speed without a second look.</p>
+    </div>
+  </section>
+
+  <section class="slide" id="slide-3" data-title="What it is">
+    <div class="board">
+      <p class="kicker">What it is</p>
+      <h2>A second pair of eyes, built into the work.</h2>
+      <p class="lead">pippy runs underneath the AI assistant you already use. The assistant writes; pippy reads the result and names what deserves a decision, before it reaches you.</p>
+      <div class="pair">
+        <div class="card">
+          <p class="tag">The assistant</p>
+          <h3>Writes the code</h3>
+          <p>Fast first drafts of features, fixes and tests.</p>
+        </div>
+        <p class="and">and</p>
+        <div class="card card--accent">
+          <p class="tag">pippy</p>
+          <h3>Checks the work</h3>
+          <p>Finds the shortcuts, the mess and the risks, and explains each one.</p>
+        </div>
+      </div>
+      <p class="note">It never writes your software, and it never ships anything on its own.</p>
+    </div>
+  </section>
+
+  <section class="slide" id="slide-4" data-title="How it works">
+    <div class="board">
+      <p class="kicker">How it works</p>
+      <h2>Five checkpoints between an idea and a release.</h2>
+      <p class="lead">Every change walks the same short path, one checkpoint at a time.</p>
+      <ol class="rail">
+        <li><span class="stop">1</span><span class="name">Brief</span><span class="say">Agree what “done” means.</span></li>
+        <li><span class="stop">2</span><span class="name">Build</span><span class="say">Watch each edit and speak up early.</span></li>
+        <li><span class="stop">3</span><span class="name">Clean</span><span class="say">Clear the mess while it is still small.</span></li>
+        <li><span class="stop">4</span><span class="name">Prove</span><span class="say">Show the work actually holds up.</span></li>
+        <li><span class="stop">5</span><span class="name">Ship</span><span class="say">A person gives the final yes.</span></li>
+      </ol>
+      <p class="note">No checkpoint is skipped, and what it finds is a note with a reason, not a lecture.</p>
+    </div>
+  </section>
+
+  <section class="slide" id="slide-5" data-title="What you get">
+    <div class="board">
+      <p class="kicker">What you get</p>
+      <h2>Fewer surprises. Less rework.</h2>
+      <ul class="cards">
+        <li class="card">
+          <h3>A reason, not a rule</h3>
+          <p>Every note says why it matters, what it costs later, and what to decide.</p>
+        </li>
+        <li class="card">
+          <h3>Decided once, remembered</h3>
+          <p>Answer with your reason and it is written down, not asked again.</p>
+        </li>
+        <li class="card">
+          <h3>Nothing leaves your computer</h3>
+          <p>No accounts, no cloud, no bills. Your work stays on your machine.</p>
+        </li>
+      </ul>
+      <p class="lead">And one clear next step, named every time, so nobody has to guess.</p>
+    </div>
+  </section>
+
+  <section class="slide close" id="slide-6" data-title="The question">
+    <div class="board">
+      <p class="kicker">In one line</p>
+      <h2>Before anything ships, one plain question: is this what we meant?</h2>
+      <p class="lead">pippy keeps that question in front of a person. The machine can check the work; only a person can say it is right.</p>
+      <p class="source">
+        <span class="meta">pippy-factory · open source · no accounts · nothing sent anywhere</span>
+        <a href="./">See the project</a>
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<div class="progress" aria-hidden="true"><span id="progress-fill"></span></div>
+
+<nav class="bar" id="bar" aria-label="Slides" hidden>
+  <div class="dots" id="dots"></div>
+  <div class="nav">
+    <button type="button" id="prev" aria-label="Previous slide">←</button>
+    <span class="counter" id="counter" aria-live="polite">1 / 6</span>
+    <button type="button" id="next" aria-label="Next slide">→</button>
+  </div>
+</nav>
+
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+  var deck = document.getElementById('deck');
+  var bar = document.getElementById('bar');
+  var dots = document.getElementById('dots');
+  var counter = document.getElementById('counter');
+  var fill = document.getElementById('progress-fill');
+  var prev = document.getElementById('prev');
+  var next = document.getElementById('next');
+  var index = 0;
+
+  // A shareable colour scheme for captures and for a room with one setting.
+  var wanted = new URLSearchParams(location.search).get('theme');
+  if (wanted === 'dark' || wanted === 'light') {
+    document.documentElement.setAttribute('data-theme', wanted);
+  }
+
+  var marks = slides.map(function (slide, n) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Slide ' + (n + 1) + ': ' + (slide.dataset.title || 'slide'));
+    button.addEventListener('click', function () { show(n, true); });
+    dots.appendChild(button);
+    return button;
+  });
+
+  function show(target, record) {
+    index = Math.max(0, Math.min(slides.length - 1, target));
+    slides.forEach(function (slide, n) {
+      var on = n === index;
+      slide.classList.toggle('is-active', on);
+      if (on) {
+        slide.removeAttribute('inert');
+        slide.setAttribute('aria-hidden', 'false');
+        slide.scrollTop = 0;
+      } else {
+        slide.setAttribute('inert', '');
+        slide.setAttribute('aria-hidden', 'true');
+      }
+    });
+    marks.forEach(function (mark, n) { mark.setAttribute('aria-current', String(n === index)); });
+    counter.textContent = (index + 1) + ' / ' + slides.length;
+    fill.style.transform = 'scaleX(' + ((index + 1) / slides.length) + ')';
+    prev.disabled = index === 0;
+    next.disabled = index === slides.length - 1;
+    if (record && location.hash !== '#' + (index + 1)) {
+      history.replaceState(null, '', '#' + (index + 1));
+    }
+  }
+
+  function step(by) { show(index + by, true); }
+
+  prev.addEventListener('click', function () { step(-1); });
+  next.addEventListener('click', function () { step(1); });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    var key = event.key;
+    if (key === 'ArrowRight' || key === 'ArrowDown' || key === 'PageDown' || key === 'End') {
+      step(key === 'End' ? slides.length - 1 - index : 1);
+    } else if (key === 'ArrowLeft' || key === 'ArrowUp' || key === 'PageUp' || key === 'Home') {
+      step(key === 'Home' ? -index : -1);
+    } else if (key === ' ' || key === 'Spacebar') {
+      // A slide that scrolls on a small screen keeps the space bar for scrolling.
+      var slide = slides[index];
+      var room = slide.scrollHeight - slide.clientHeight - slide.scrollTop > 4;
+      if (room) return;
+      step(event.shiftKey ? -1 : 1);
+    } else {
+      return;
+    }
+    event.preventDefault();
+  });
+
+  var startX = null;
+  var startY = null;
+  deck.addEventListener('pointerdown', function (event) {
+    if (event.pointerType === 'mouse') return;
+    startX = event.clientX;
+    startY = event.clientY;
+  });
+  deck.addEventListener('pointerup', function (event) {
+    if (startX === null || startY === null) return;
+    var dx = event.clientX - startX;
+    var dy = event.clientY - startY;
+    startX = startY = null;
+    if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy)) return;
+    step(dx < 0 ? 1 : -1);
+  });
+
+  window.addEventListener('hashchange', function () {
+    var wanted = parseInt(location.hash.slice(1), 10);
+    if (!isNaN(wanted)) show(wanted - 1, false);
+  });
+
+  var fromHash = parseInt(location.hash.slice(1), 10);
+  bar.hidden = false;
+  show(isNaN(fromHash) ? 0 : fromHash - 1, false);
+})();
+</script>
+</body>
+</html>
