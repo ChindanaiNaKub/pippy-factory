@@ -211,10 +211,21 @@ function codexBypassGuard(root: string): Entry {
   const hooks = jsonBypassGuard(join(root, '.codex', 'hooks.json'), 'codex');
   if (hooks.present) return hooks;
   const inline = read(join(root, '.codex', 'config.toml'));
-  if (inline === undefined || !/^\s*\[\[hooks\.PreToolUse\]\]/m.test(inline) || !/hook codex/.test(inline)) {
-    return { present: false, launcher: false };
+  if (inline === undefined) return { present: false, launcher: false };
+  // Only pippy's own PreToolUse group certifies the guard: a foreign group for
+  // the same event, beside a pippy hook elsewhere, proves nothing about it.
+  for (const match of inline.matchAll(/^\s*\[\[hooks\.PreToolUse\]\]/gm)) {
+    const start = match.index + match[0].length;
+    let end = inline.length;
+    for (const line of inline.slice(start).matchAll(/^\s*\[.*$/gm)) {
+      if (line[0].trim() === '[[hooks.PreToolUse.hooks]]') continue;
+      end = start + (line.index ?? 0);
+      break;
+    }
+    const body = inline.slice(match.index, end);
+    if (/hook\s+codex\b/.test(body)) return { present: true, launcher: body.includes(LAUNCHER_PATH) };
   }
-  return { present: true, launcher: inline.includes(LAUNCHER_PATH) };
+  return { present: false, launcher: false };
 }
 
 /**

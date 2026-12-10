@@ -432,6 +432,15 @@ function hookCommand(args: readonly string[]): number {
     write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: outcome.context } }));
     return outcome.code;
   }
+  if (outcome.advice !== undefined) {
+    // Exit-0 advice travels as JSON context both PreToolUse harnesses read into
+    // the agent's view; stderr at exit 0 is shown by neither, so it would advise nobody.
+    write(JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: outcome.advice },
+      systemMessage: outcome.advice,
+    }));
+    return outcome.code;
+  }
   if (outcome.notice !== undefined) writeError(outcome.notice);
   for (const line of outcome.lines) process.stderr.write(`${line}\n`);
   return outcome.code;

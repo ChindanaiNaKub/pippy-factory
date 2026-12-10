@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,6 +81,20 @@ describe('pippy doctor', () => {
     const report = JSON.parse(json.stdout) as { ok: boolean; agents: { id: string; fix?: string }[] };
     assert.equal(report.ok, false);
     assert.equal(report.agents.find((agent) => agent.id === 'claude')?.fix, 'pippy adapters --agent claude');
+  });
+
+  it('does not certify a bypass guard from a foreign PreToolUse group', () => {
+    const root = wired();
+    const hooksPath = join(root, '.codex', 'hooks.json');
+    const hooks = JSON.parse(readFileSync(hooksPath, 'utf8')) as { hooks: Record<string, unknown> };
+    hooks.hooks['PreToolUse'] = [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }];
+    hooks.hooks['PostToolUse'] = [{ hooks: [{ type: 'command', command: 'node .pippy/agent/pippy.mjs hook codex' }] }];
+    writeFileSync(hooksPath, `${JSON.stringify(hooks, null, 2)}\n`);
+    const out = run(root, 'doctor', '--json');
+    assert.equal(out.status, 2, out.stderr + out.stdout);
+    const report = JSON.parse(out.stdout) as { agents: { id: string; checks: { name: string; state: string }[] }[] };
+    const guard = report.agents.find((agent) => agent.id === 'codex')?.checks.find((check) => check.name === 'bypass guard');
+    assert.equal(guard?.state, 'missing', 'a foreign PreToolUse group is not the guard');
   });
 
   it('checks the handshake instead of trusting a file that looks right', () => {

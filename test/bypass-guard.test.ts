@@ -21,9 +21,11 @@ const roots: string[] = [];
  * bypass and exit code are typed per spelling below, worked out from the
  * spelling itself, never computed by the matcher or the hook under test.
  *
- * Bound: 12 spellings x 2 policies = 24 hook cases, plus one non-Bash
- * control. Break check: removing the commit -n spelling from the matcher
- * must fail rows 3-5 here.
+ * Bound: 17 spellings x 2 policies = 34 hook cases, plus one non-Bash
+ * control. The advice rows assert the exit-0 JSON on stdout, because both
+ * harnesses ignore exit-0 stderr: the advice reaching the agent is the
+ * contract, not anything printed to stderr. Break check: removing the
+ * commit -n spelling from the matcher must fail rows 3-5 here.
  */
 interface Spelling {
   readonly command: string;
@@ -47,6 +49,11 @@ const SPELLINGS: readonly Spelling[] = [
   { command: 'git push --no-verify', bypass: '--no-verify', defaultExit: 0, namedExit: 2 },
   { command: 'git commit --no-verified -m "x"', bypass: undefined, defaultExit: 0, namedExit: 0 },
   { command: 'git commit -m "never skip -n flags"', bypass: undefined, defaultExit: 0, namedExit: 0 },
+  { command: 'git config --get core.hooksPath', bypass: undefined, defaultExit: 0, namedExit: 0 },
+  { command: 'git config --unset core.hooksPath', bypass: undefined, defaultExit: 0, namedExit: 0 },
+  { command: 'git commit -am --no-verify', bypass: undefined, defaultExit: 0, namedExit: 0 },
+  { command: 'cd repo&&git commit -n', bypass: 'commit -n', defaultExit: 0, namedExit: 2 },
+  { command: 'cd repo&&LEFTHOOK=0 git commit -m "x"', bypass: 'LEFTHOOK=0', defaultExit: 0, namedExit: 2 },
 ];
 
 describe('hook/bypass guard', () => {
@@ -54,8 +61,8 @@ describe('hook/bypass guard', () => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
 
-  it('names the typed bypass for each of the 12 spellings', () => {
-    assert.equal(SPELLINGS.length, 12);
+  it('names the typed bypass for each of the 17 spellings', () => {
+    assert.equal(SPELLINGS.length, 17);
     for (const spelling of SPELLINGS) {
       assert.equal(findHookBypass(spelling.command), spelling.bypass, spelling.command);
     }
@@ -68,16 +75,24 @@ describe('hook/bypass guard', () => {
       const advised = preTool(root, spelling.command);
       cases += 1;
       assert.equal(advised.status, spelling.defaultExit, `default ${spelling.command}: ${advised.stderr}`);
-      assert.equal(advised.stderr.includes('hook/bypass'), spelling.bypass !== undefined, `default line for ${spelling.command}`);
+      assert.equal(advised.stderr.includes('hook/bypass'), false, `advice is never stderr for ${spelling.command}`);
+      if (spelling.bypass === undefined) {
+        assert.equal(advised.stdout.trim(), '', `no advice for ${spelling.command}`);
+      } else {
+        const payload = JSON.parse(advised.stdout) as { hookSpecificOutput?: { additionalContext?: string }; systemMessage?: string };
+        assert.match(payload.hookSpecificOutput?.additionalContext ?? '', /hook\/bypass/, `JSON advice for ${spelling.command}`);
+        assert.match(payload.systemMessage ?? '', /hook\/bypass/, `system message for ${spelling.command}`);
+      }
 
       nameBypass(root);
       const refused = preTool(root, spelling.command);
       cases += 1;
       assert.equal(refused.status, spelling.namedExit, `named ${spelling.command}: ${refused.stderr}`);
       assert.equal(refused.stderr.includes('hook/bypass'), spelling.bypass !== undefined, `named line for ${spelling.command}`);
+      assert.equal(refused.stdout.includes('additionalContext'), false, `a refusal carries no advice JSON for ${spelling.command}`);
       unnameBypass(root);
     }
-    assert.equal(cases, 24);
+    assert.equal(cases, 34);
   });
 
   it('looks only when the tool is Bash', () => {
@@ -90,6 +105,7 @@ describe('hook/bypass guard', () => {
     });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr.includes('hook/bypass'), false);
+    assert.equal(result.stdout.trim(), '');
   });
 
   it('proves RED at the planted bypass command and GREEN for a plain commit', () => {
@@ -110,13 +126,13 @@ function unnameBypass(root: string): void {
   rmSync(join(root, '.pippy', 'review.json'), { force: true });
 }
 
-function preTool(root: string, command: string): { readonly status: number | null; readonly stderr: string } {
+function preTool(root: string, command: string): { readonly status: number | null; readonly stdout: string; readonly stderr: string } {
   const result = spawnSync(process.execPath, [CLI, 'hook', 'claude', 'PreToolUse'], {
     cwd: root,
     input: JSON.stringify({ cwd: root, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
     encoding: 'utf8',
   });
-  return { status: result.status, stderr: result.stderr };
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
 /** A committed core/shell project that has been through `pippy init`. */

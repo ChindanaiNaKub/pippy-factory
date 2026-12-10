@@ -91,9 +91,15 @@ One hook runs before a command instead of after an edit. Claude Code and Codex
 wire a `PreToolUse` group with matcher `Bash`, and `pippy hook <agent> PreToolUse`
 reads `tool_input.command` and names one plain spelling that skips a git hook:
 `--no-verify`, `git commit -n`, `LEFTHOOK=0` or `core.hooksPath` (the rule
-`hook/bypass`). By default that is one advice line and the command runs; it exits
+`hook/bypass`). By default that is one advice line delivered as JSON context
+and the command runs; it exits
 `2` only when `.pippy/review.json` names `hook/bypass` to stop, which both
-harnesses read as a refusal with the line as the reason. Only Claude Code and
+harnesses read as a refusal with the line as the reason. The advice travels as
+exit-0 JSON context on stdout (`hookSpecificOutput.additionalContext`, with a
+`systemMessage` for the person), because neither harness shows stderr from a
+hook that exits `0`. Reading or removing a value is not a bypass:
+`git config --get core.hooksPath` and `--unset` name nothing, and neither does a
+commit message that mentions a flag. Only Claude Code and
 Codex can refuse a call this way, so `pippy doctor` carries a `bypass guard`
 check for them and a warning for every other agent. Quoting tricks that hide a
 spelling inside a string are not caught, and the git `pre-commit` and `pre-push`

@@ -27,6 +27,12 @@ export interface HookOutcome {
   readonly notice: string | undefined;
   /** The card a session-start hook puts in front of the model, when one was asked for. */
   readonly context?: string;
+  /**
+   * The one advice line a pre-tool hook delivers at exit 0 as JSON context:
+   * a harness never shows stderr from an exit-0 hook, so stderr advice would
+   * reach nobody while the command runs anyway.
+   */
+  readonly advice?: string;
 }
 
 /**
@@ -82,11 +88,12 @@ function contextGate(root: string, strict: boolean): HookOutcome {
 
 /**
  * A pre-tool look at a Bash command before it runs: a plain hook bypass
- * advises one line at exit 0, and refuses at exit 2 only when the project's
- * stopping policy names hook/bypass. Both harnesses that wire this hook
- * (Claude Code and Codex) block the call on exit 2 with the stderr line as
- * the reason. Any other tool, or a payload without a command, is not looked
- * at, so the guard never slows a call it has nothing to say about.
+ * advises one line at exit 0, delivered as JSON context both harnesses read
+ * (stderr at exit 0 reaches neither), and refuses at exit 2 only when the
+ * project's stopping policy names hook/bypass; both harnesses that wire this
+ * hook (Claude Code and Codex) block the call on exit 2 with the stderr line
+ * as the reason. Any other tool, or a payload without a command, is not
+ * looked at, so the guard never slows a call it has nothing to say about.
  */
 function preToolGate(root: string, stdin: string, strict: boolean): HookOutcome {
   const payload = payloadRecord(stdin);
@@ -97,8 +104,10 @@ function preToolGate(root: string, stdin: string, strict: boolean): HookOutcome 
   const findings = hookBypassFindings(command);
   if (findings.length === 0) return { code: 0, lines: [], notice: undefined };
   const stops = effectiveStoppingRules(readJson(pippyPaths(root).review), strict);
-  const lines = agentDiagnostics(findings);
-  return { code: stops.includes('hook/bypass') ? 2 : 0, lines, notice: undefined };
+  const line = agentDiagnostics(findings)[0] ?? '';
+  return stops.includes('hook/bypass')
+    ? { code: 2, lines: [line], notice: undefined }
+    : { code: 0, lines: [], notice: undefined, advice: line };
 }
 
 /**

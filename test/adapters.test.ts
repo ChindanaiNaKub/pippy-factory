@@ -163,6 +163,32 @@ describe('pippy adapters', () => {
     assert.match(config, /node \.pippy\/agent\/pippy\.mjs hook codex/);
   });
 
+  it('adds its inline PreToolUse group beside a foreign one in config.toml', () => {
+    const foreign = [
+      '[[hooks.PreToolUse]]',
+      'matcher = "Bash"',
+      '',
+      '[[hooks.PreToolUse.hooks]]',
+      'type = "command"',
+      'command = "echo mine"',
+      '',
+    ].join('\n');
+    const root = repo({ '.codex/config.toml': foreign });
+    assert.equal(adapters(root).status, 0);
+    const config = read(join(root, '.codex/config.toml'));
+    assert.match(config, /echo mine/, 'the foreign group stays');
+    assert.equal(config.split('[[hooks.PreToolUse]]').length - 1, 2, 'pippy group stands beside it');
+    assert.match(config, /hook codex/);
+    const before = read(join(root, '.codex/config.toml'));
+    assert.equal(adapters(root).status, 0);
+    assert.equal(read(join(root, '.codex/config.toml')), before, 'a second run writes nothing');
+
+    assert.equal(run(root, 'adapters', '--agent', 'codex', '--remove').status, 0);
+    const removed = read(join(root, '.codex/config.toml'));
+    assert.match(removed, /echo mine/, 'removal keeps the foreign group');
+    assert.equal(removed.includes('hook codex'), false, 'removal takes only pippy groups');
+  });
+
   it('keeps a hook that was already there and runs it before the factory gate', () => {
     const root = repo({ 'package.json': JSON.stringify({ name: 'git', scripts: {} }) });
     mkdirSync(join(root, '.git/hooks'), { recursive: true });

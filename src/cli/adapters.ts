@@ -554,7 +554,7 @@ function appendTomlHooks(ctx: Context, path: string): FileOutcome {
     ['PostToolUse', 'Edit|Write|apply_patch'],
     ['Stop', undefined],
   ];
-  const missing = groups.filter(([event]) => !new RegExp(`^\\s*\\[\\[hooks\\.${event}[.\\]]`, 'm').test(existing));
+  const missing = groups.filter(([event]) => !ownTomlGroup(existing, event));
   if (missing.length === 0) return unchanged(ctx.root, path);
   const group = (event: string, matcher: string | undefined): string =>
     [
@@ -573,6 +573,23 @@ function appendTomlHooks(ctx: Context, path: string): FileOutcome {
   return writeIfChanged(ctx, path, text, existing);
 }
 
+/** Whether an inline config.toml already carries pippy's own group for one event, launcher and all. */
+function ownTomlGroup(config: string, event: string): boolean {
+  const heading = new RegExp(`^\\s*\\[\\[hooks\\.${event}\\]\\]`, 'gm');
+  for (const match of config.matchAll(heading)) {
+    const start = match.index + match[0].length;
+    let end = config.length;
+    for (const line of config.slice(start).matchAll(/^\s*\[.*$/gm)) {
+      if (line[0].trim() === `[[hooks.${event}.hooks]]`) continue;
+      end = start + (line.index ?? 0);
+      break;
+    }
+    const body = config.slice(match.index, end);
+    if (/hook\s+codex\b/.test(body) && hasOurPath(body)) return true;
+  }
+  return false;
+}
+
 function removeToml(ctx: Context, path: string): FileOutcome {
   const existing = readText(path);
   if (existing === undefined) return unchanged(ctx.root, path);
@@ -588,7 +605,10 @@ function removeToml(ctx: Context, path: string): FileOutcome {
     const heading = block.heading ?? '';
     if (/^\s*\[mcp_servers\.pippy\]\s*$/.test(heading)) return false;
     const event = /^\s*\[\[hooks\.([^.\]]+)/.exec(heading);
-    return event === null || !ownEvents.has(event[1] ?? '');
+    if (event === null || !ownEvents.has(event[1] ?? '')) return true;
+    // A foreign group for the same event keeps its block; only pippy's own goes.
+    const own = /hook codex/.test(block.body) && hasOurPath(block.body);
+    return !own;
   });
   const text = kept
     .flatMap((block) => block.lines)
